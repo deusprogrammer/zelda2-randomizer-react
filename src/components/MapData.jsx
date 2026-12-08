@@ -6,7 +6,9 @@ export default ({overworld: {locations, worldNumber}}) => {
     const navigate = useNavigate();
 
     return (
+        <div className="table-scroll" tabIndex={0} aria-label="Scrollable location data">
         <table className="data-table striped row-labeled col-labeled link-rows">
+            <tbody>
             <tr>
                 <th></th>
                 <th>x</th>
@@ -36,7 +38,7 @@ export default ({overworld: {locations, worldNumber}}) => {
                 }
 
                 return (
-                    <tr key={key} onClick={() => {navigate(`${process.env.PUBLIC_URL}/maps/${mapIndex}/${mapNumber}`)}}>
+                    <tr key={key} onClick={() => {navigate(`${process.env.PUBLIC_URL}/maps/${mapIndex}/${mapNumber}${/^P[1-6]$/.test(key) ? `?palace=${key}` : ""}`)}}>
                         <td>{key}</td>
                         <td>{x}</td>
                         <td>{y}</td>
@@ -55,6 +57,8 @@ export default ({overworld: {locations, worldNumber}}) => {
                     </tr>
                 )
             })}
+            </tbody>
         </table>
+        </div>
     )
 }

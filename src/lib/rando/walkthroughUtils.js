@@ -187,19 +187,19 @@ export function generateWalkthroughStory({
             }
         }
         
-        // Check for THUNDER spell (8 magic containers requirement)
-        if (locationMeta.spell === "THUNDER") {
+        // The town that needs 8 magic containers (New Kasuto in vanilla) teaches its spell once Link has them
+        if (locationMeta.spellRequirements?.includes("MAGIC8")) {
             // Use the container count instead of filtering items array
             let magicContainerCount = containerCounts ? containerCounts.MAGIC : currentItems.filter(item => item === "MAGIC_CONTAINER").length;
             if (magicContainerCount >= 8) {
-                if (!currentSpells.includes("THUNDER")) {
-                    currentSpells.push("THUNDER");
-                    console.log(`   ⚡ Link has enough magic containers (${magicContainerCount}) and learned THUNDER!`);
-                    addAcquisitionStep("spell", "THUNDER", locationName, `(with ${magicContainerCount} magic containers)`);
-                    completedActions.push(`learned the THUNDER spell with ${magicContainerCount} magic containers`);
+                if (!currentSpells.includes(locationMeta.spell)) {
+                    currentSpells.push(locationMeta.spell);
+                    console.log(`   ⚡ Link has enough magic containers (${magicContainerCount}) and learned ${locationMeta.spell}!`);
+                    addAcquisitionStep("spell", locationMeta.spell, locationName, `(with ${magicContainerCount} magic containers)`);
+                    completedActions.push(`learned the ${locationMeta.spell} spell with ${magicContainerCount} magic containers`);
                 }
             } else {
-                console.log(`   ⚡ Cannot learn THUNDER yet (has ${magicContainerCount}/8 magic containers)`);
+                console.log(`   ⚡ Cannot learn ${locationMeta.spell} yet (has ${magicContainerCount}/8 magic containers)`);
                 hasFailedContent = true;
             }
         }
@@ -218,9 +218,9 @@ export function generateWalkthroughStory({
             if (locationMeta.ability && locationMeta.abilityRequirements && locationMeta.abilityRequirements.length > 0) {
                 failedReasons.push(`${locationMeta.ability} ability (needs: ${locationMeta.abilityRequirements.join(", ")})`);
             }
-            if (locationMeta.spell === "THUNDER") {
+            if (locationMeta.spellRequirements?.includes("MAGIC8")) {
                 let magicCount = containerCounts ? containerCounts.MAGIC : currentItems.filter(item => item === "MAGIC_CONTAINER").length;
-                failedReasons.push(`THUNDER spell (needs: 8 magic containers, has ${magicCount})`);
+                failedReasons.push(`${locationMeta.spell} spell (needs: 8 magic containers, has ${magicCount})`);
             }
             
             addStoryStep("🏫 went to", nodeId, null, `but couldn't access: ${failedReasons.join(", ")}`);

@@ -1,4 +1,5 @@
-import { ENEMY_MAPPINGS, ENEMY_RANDO_EXCLUSIONS, QUALITY_OF_LIFE_ITEMS } from "../zelda2/Z2Data";
+import { QUALITY_OF_LIFE_ITEMS } from "../zelda2/Z2Data";
+import { randomizeEnemyLevels } from "../zelda2/Z2Enemies";
 import { deepCopy, merge, randomSeed, removeNode } from "./util";
 
 const REMEDY_LIST = [
@@ -42,8 +43,21 @@ const REMEDY_LIST = [
 
 const DEFAULT_OPTIONS = {
     matchLocationTypes: false,
-    allWaterIsWalkable: false
+    allWaterIsWalkable: false,
+    startingInventory: null,
 }
+
+const VANILLA_CONTAINERS = 4;
+const MAX_CONTAINERS = 8;
+
+// Magic requirements are written as MAGIC5..MAGIC8, the number of containers Link needs.
+const magicLevelsUpTo = (containers) =>
+    Array.from({ length: Math.max(0, containers - VANILLA_CONTAINERS) }, (_, i) => `MAGIC${VANILLA_CONTAINERS + 1 + i}`);
+
+const requiredMagicContainers = (remedy) => {
+    const match = /^MAGIC([5-8])$/.exec(remedy);
+    return match ? Number(match[1]) : null;
+};
 
 export class Z2Randomizer {
     graphData = null;
@@ -60,7 +74,17 @@ export class Z2Randomizer {
         this.locationMetadata = locationMetadata;
         this.levels = deepCopy(levels);
         this.randomNumberGenerator = randomSeed(seed);
-        this.options = options;
+        this.options = { ...DEFAULT_OPTIONS, ...options };
+
+        const start = this.options.startingInventory ?? {};
+        this.startingMagicContainers = start.magicContainers ?? VANILLA_CONTAINERS;
+        this.startingHeartContainers = start.heartContainers ?? VANILLA_CONTAINERS;
+        this.startingItems = [...(start.items ?? [])];
+        this.startingSpells = [...(start.spells ?? [])];
+        this.startingAbilities = [...(start.abilities ?? [])];
+        this.items = [...this.startingItems, ...magicLevelsUpTo(this.startingMagicContainers)];
+        this.spells = [...this.startingSpells];
+        this.abilities = [...this.startingAbilities];
 
         // Debug: Check if isCave properties survived the deep copy
         const caveNodesInGraphData = Object.keys(this.graphData).filter(key => this.graphData[key].isCave);
@@ -72,35 +96,6 @@ export class Z2Randomizer {
             console.log(`   ${nodeName}: isCave=${node.isCave}, continent=${node.continent}, type=${node.type}`);
         });
     }
-
-    /**
-     * Returns all worldNumbers (continents) that still have unplaced item bearing locations
-     * @returns {Array<number>} Array of worldNumbers with available item bearing locations
-     */
-    getContinentsWithUnplacedItemLocations = () => {
-        // Collect all locationMetadata keys that are item bearing
-        const locationNames = Object.keys(this.locationMetadata);
-        const continentsWithUnplaced = new Set();
-        locationNames.forEach(locationName => {
-            const location = this.locationMetadata[locationName];
-            // Must have items and be a valid item location
-            if (!location.items || location.items.length === 0) return;
-            // Get node mapped to this location
-            const mappedNodeName = this.getMappedLocationNodeName(locationName);
-            // If not mapped, it's unplaced
-            if (!mappedNodeName) {
-                continentsWithUnplaced.add(location.worldNumber);
-                return;
-            }
-            // If mapped, check if it still has room for more items
-            const mappedNode = this.graphData[mappedNodeName];
-            const itemCount = mappedNode.mappedItems ? mappedNode.mappedItems.length : 0;
-            if (itemCount < location.items.length) {
-                continentsWithUnplaced.add(location.worldNumber);
-            }
-        });
-        return Array.from(continentsWithUnplaced);
-    };
 
     /**
      * Check node to see if it is either unmapped or still has room
@@ -167,19 +162,27 @@ export class Z2Randomizer {
      * @returns {string} Selected node name
      */
     selectNodeForConnection = (availableNodes, connectionLocation) => {
-        if (this.locationMetadata[connectionLocation].type === "CAVE") {
+        const location = this.locationMetadata[connectionLocation];
+        // Coast nodes (only marked by the organic overworld generator) are saved for raft docks and sea bridges.
+        const wantsCoast = location.type !== "CAVE" && this.linkIsInAnotherContinent(location);
+        const coastNodes = availableNodes.filter(node => this.graphData[node].coast);
+        const inlandNodes = availableNodes.filter(node => !this.graphData[node].coast);
+        const fallbackNodes = wantsCoast
+            ? (coastNodes.length > 0 ? coastNodes : availableNodes)
+            : (coastNodes.length > 0 && inlandNodes.length > 0 ? inlandNodes : availableNodes);
+        if (location.type === "CAVE") {
             const caveNodes = availableNodes.filter(node => this.graphData[node].isCave);
             if (caveNodes.length > 0) {
                 const selectedNode = this.chooseRandomNode(caveNodes);
                 console.log(`\t\t\t🏔️ Connection: Placing cave connection ${connectionLocation} in cave node ${selectedNode} (${caveNodes.length} cave nodes available)`);
                 return selectedNode;
             } else {
-                const selectedNode = this.chooseRandomNode(availableNodes);
+                const selectedNode = this.chooseRandomNode(fallbackNodes);
                 console.log(`\t\t\t📍 Connection: No cave nodes available for ${connectionLocation}, using regular node ${selectedNode}`);
                 return selectedNode;
             }
         } else {
-            const selectedNode = this.chooseRandomNode(availableNodes);
+            const selectedNode = this.chooseRandomNode(fallbackNodes);
             console.log(`\t\t\t🏛️ Connection: Placing non-cave connection ${connectionLocation} in node ${selectedNode}`);
             return selectedNode;
         }
@@ -691,7 +694,7 @@ export class Z2Randomizer {
         let expanded = [];
         requirements.forEach((requirement) => {
             let subRequirements = requirement
-                .split("|")
+                .split(/[|&]/)
                 .map((subRequirement) => subRequirement.trim());
             subRequirements.forEach((subRequirement) => {
                 expanded.push(subRequirement);
@@ -724,6 +727,16 @@ export class Z2Randomizer {
     };
 
     /**
+     * Link starts with this remedy, so it never needs placing
+     * @param {string} remedy
+     */
+    isStartingRemedy = (remedy) => {
+        const magicNeeded = requiredMagicContainers(remedy);
+        return magicNeeded ? magicNeeded <= this.startingMagicContainers :
+            this.startingItems.includes(remedy) || this.startingSpells.includes(remedy) || this.startingAbilities.includes(remedy);
+    };
+
+    /**
      * Parse a requirement string and place appropriate remedies
      * For example: "FAIRY | JUMP" - place either FAIRY (spell) or JUMP (ability) with their requirements
      * @param {string} requirement
@@ -735,10 +748,14 @@ export class Z2Randomizer {
         // Split by | for OR operations - we only need to satisfy ONE of these
         if (requirement.includes("|")) {
             let orOptions = requirement.split("|").map(part => part.trim());
+            // Starting gear may already satisfy one of the options.
+            if (orOptions.some(option => option.split("&").every(part => this.isStartingRemedy(part.trim())))) {
+                return;
+            }
             // For OR requirements, place the first option we can
             // TODO: Could be randomized or pick the "easiest" option
             let selectedOption = orOptions[0];
-            this.placeIndividualRequirement(selectedOption, accessibleNodes);
+            this.placeRequirementRemedies(selectedOption, accessibleNodes);
         } else if (requirement.includes("&")) {
             // Split by & for AND operations - we need ALL of these
             let andOptions = requirement.split("&").map(part => part.trim());
@@ -757,7 +774,7 @@ export class Z2Randomizer {
      * @param {Array} accessibleNodes
      */
     placeIndividualRequirement = (requirement, accessibleNodes) => {
-        if (!requirement) return;
+        if (!requirement || this.isStartingRemedy(requirement)) return;
         
         if (this.isSpell(requirement)) {
             // It's a spell - place the spell and its requirements
@@ -1272,7 +1289,8 @@ export class Z2Randomizer {
                     "\t\tCONTINENT NODES LEFT: " + JSON.stringify(continentNodes)
                 );
 
-                let randomNode = this.chooseRandomNode(continentNodes);
+                // Caves prefer mountain nodes and docks/bridges prefer the coast when the template marks them.
+                let randomNode = this.selectNodeForConnection(continentNodes, exit);
                 continentNodes = removeNode(continentNodes, randomNode);
 
                 this.graphData[randomNode].mappedLocation = exit;
@@ -1394,18 +1412,10 @@ export class Z2Randomizer {
             return;
         }
 
-        if (nextRemedy === "MAGIC5") {
-            console.log("PLACING MAGIC5");
-            return this.placeMagicContainers(1, accessibleNodes);
-        } else if (nextRemedy === "MAGIC6") {
-            console.log("PLACING MAGIC6");
-            return this.placeMagicContainers(2, accessibleNodes);
-        } else if (nextRemedy === "MAGIC7") {
-            console.log("PLACING MAGIC7");
-            return this.placeMagicContainers(3, accessibleNodes);
-        } else if (nextRemedy === "MAGIC8") {
-            console.log("PLACING MAGIC8");
-            return this.placeMagicContainers(4, accessibleNodes);
+        const magicNeeded = requiredMagicContainers(nextRemedy);
+        if (magicNeeded) {
+            console.log("PLACING " + nextRemedy);
+            return this.placeMagicContainers(magicNeeded - this.startingMagicContainers, accessibleNodes);
         } else if (this.isSpell(nextRemedy)) {
             console.log("PLACING SPELL " + nextRemedy);
 
@@ -1424,6 +1434,9 @@ export class Z2Randomizer {
                 (node) => this.graphData[node].mappedLocation === spellTown.id
             );
             if (!remedyNode) {
+                if (!unmappedNodes.length) {
+                    throw new Error(`No reachable spot for ${spellTown.id}, which teaches ${nextRemedy}`);
+                }
                 remedyNode = this.chooseRandomNode(unmappedNodes);
                 this.graphData[remedyNode].mappedLocation = spellTown.id;
             }
@@ -1529,12 +1542,23 @@ export class Z2Randomizer {
                 console.log(`   🔍 Sample: ${nodeName}: isCave=${node?.isCave}, continent=${node?.continent}, mapped=${!!node?.mappedLocation}`);
             });
 
-            const validContinents = this.getContinentsWithUnplacedItemLocations();
+            // Only pick nodes on continents that still have a location this item can actually go to;
+            // otherwise selectLocationForNode finds nothing and the item is dropped.
+            const validContinents = [...new Set(itemBearingLocations.map(
+                (locationName) => this.locationMetadata[locationName].worldNumber
+            ))];
 
-            // Expanded filter with logging
             const filteredUnmappedNodes = allUnmappedNodes.filter((unMappedNode) => validContinents.includes(this.graphData[unMappedNode].continent));
             console.log(`   🧮 validContinents: [${validContinents.join(', ')}]`);
             let remedyNode = this.chooseRandomNode(filteredUnmappedNodes);
+            if (!remedyNode) {
+                // No free nodes left there, but an already placed location may still have room.
+                remedyNode = this.chooseRandomNode(accessibleNodes.filter((node) =>
+                    itemBearingLocations.includes(this.graphData[node].mappedLocation)));
+            }
+            if (!remedyNode) {
+                throw new Error("No item bearing locations are available in this continent");
+            }
             console.log(`   🎲 Selected node: ${remedyNode}, isCave: ${this.graphData[remedyNode].isCave}, continent: ${this.graphData[remedyNode].continent}`);
             
             // Select appropriate location for this node
@@ -1603,18 +1627,10 @@ export class Z2Randomizer {
             return [0, 0];
         }
 
-        if (nextRemedy === "MAGIC5") {
+        const magicNeeded = requiredMagicContainers(nextRemedy);
+        if (magicNeeded) {
             let containersPlaced = this.getMagicContainersAlreadyPlaced();
-            return [Math.max(1 - containersPlaced, 0), 0];
-        } else if (nextRemedy === "MAGIC6") {
-            let containersPlaced = this.getMagicContainersAlreadyPlaced();
-            return [Math.max(2 - containersPlaced, 0), 0];
-        } else if (nextRemedy === "MAGIC7") {
-            let containersPlaced = this.getMagicContainersAlreadyPlaced();
-            return [Math.max(3 - containersPlaced, 0), 0];
-        } else if (nextRemedy === "MAGIC8") {
-            let containersPlaced = this.getMagicContainersAlreadyPlaced();
-            return [Math.max(4 - containersPlaced, 0), 0];
+            return [Math.max(magicNeeded - this.startingMagicContainers - containersPlaced, 0), 0];
         } else if (this.isSpell(nextRemedy)) {
             // Get the spell town for the current needed remedy
             let spellTown = this.getSpellTown(nextRemedy);
@@ -1746,7 +1762,7 @@ export class Z2Randomizer {
             let orOptions = requirement.split("|").map(part => part.trim());
             // For OR requirements, we only need to count the first option
             let selectedOption = orOptions[0];
-            return this.getNodeCountNeededForRemedy(selectedOption, accessibleNodes);
+            return this.getNodeCountForRequirement(selectedOption, accessibleNodes);
         } else if (requirement.includes("&")) {
             // Split by & for AND operations - we need all of these
             let andOptions = requirement.split("&").map(part => part.trim());
@@ -2049,7 +2065,8 @@ export class Z2Randomizer {
                 throw new Error("Unable to place all nodes");
             }
 
-            // Place all other items, abilities, and spells.
+            // Place all other items, abilities, and spells. Heart containers beyond eight in total become point bags.
+            let heartContainersLeft = MAX_CONTAINERS - this.startingHeartContainers;
             let optionalItems = REMEDY_LIST.filter(
                 (remedy) =>
                     !(
@@ -2057,7 +2074,7 @@ export class Z2Randomizer {
                         this.spells.includes(remedy) ||
                         this.abilities.includes(remedy)
                     )
-            );
+            ).map((remedy) => remedy !== "HEART_CONTAINER" || heartContainersLeft-- > 0 ? remedy : "500PB");
             optionalItems.forEach((optionalItem) => {
                 try {
                     this.placeRemedies(optionalItem, accessibleNodes);
@@ -2435,9 +2452,9 @@ export class Z2Randomizer {
         let totalMagicContainersOnMap = this.getMagicContainersAlreadyPlaced();
         console.log(`🔮 Total magic containers placed on map: ${totalMagicContainersOnMap}`);
         
-        let currentItems = [];
-        let currentSpells = [];
-        let currentAbilities = [];
+        let currentItems = [...this.startingItems, ...magicLevelsUpTo(this.startingMagicContainers)];
+        let currentSpells = [...this.startingSpells];
+        let currentAbilities = [...this.startingAbilities];
         let visitedNodes = new Set([startingNode]);
         let blockedPaths = new Map(); // Track what's blocking each path
         let failedPalaces = new Map(); // Track palaces we couldn't complete and their requirements
@@ -2448,8 +2465,8 @@ export class Z2Randomizer {
         
         // Track container counts and crystals
         let containerCounts = {
-            MAGIC: 4,      // Start with 4 magic containers
-            HEART: 4,      // Start with 4 heart containers  
+            MAGIC: this.startingMagicContainers,
+            HEART: this.startingHeartContainers,
             CRYSTALS: 0    // Start with 0 crystals (palaces completed)
         };
         
@@ -2463,7 +2480,8 @@ export class Z2Randomizer {
         // Helper function to update container counts
         const updateContainerCount = (containerType) => {
             if (containerType === "MAGIC_CONTAINER" || containerType === "magic_container") {
-                containerCounts.MAGIC++;
+                // The ROM caps container pickups at eight.
+                containerCounts.MAGIC = Math.min(containerCounts.MAGIC + 1, MAX_CONTAINERS);
                 console.log(`   🔮 Magic containers: ${containerCounts.MAGIC} total (${containerCounts.MAGIC - 4} found, need ${Math.max(0, 8 - containerCounts.MAGIC)} more for THUNDER)`);
                 
                 // Add MAGIC level items to inventory for requirements
@@ -2476,14 +2494,15 @@ export class Z2Randomizer {
                 console.log(`🔄 Magic level increased to ${containerCounts.MAGIC}! Checking failed item locations...`);
                 checkFailedItemLocationsForNewAccess();
             } else if (containerType === "HEART_CONTAINER" || containerType === "heart_container") {
-                containerCounts.HEART++;
+                containerCounts.HEART = Math.min(containerCounts.HEART + 1, MAX_CONTAINERS);
                 console.log(`   ❤️ Heart containers: ${containerCounts.HEART} total`);
             }
             // Note: Function is called for all items, but only acts on containers
         };
         
-        // Helper function to re-check failed item locations when magic level increases
-        const checkFailedItemLocationsForNewAccess = () => {
+        // Re-check failed item locations when the magic level increases or Link learns something new elsewhere
+        // (with shuffled spells, the SPELL spell needed for Spell Town's items can come from another town).
+        const checkFailedItemLocationsForNewAccess = (reason = null) => {
             let newlyAccessibleItems = [];
             
             failedItemLocations.forEach((itemInfo, key) => {
@@ -2515,10 +2534,19 @@ export class Z2Randomizer {
                 currentItems.push(item);
                 collectedLocations.add(nodeId);
                 
-                console.log(`🔄 Collected ${item} from ${locationName} (now accessible with MAGIC${containerCounts.MAGIC - 1}!)`)
-                addAcquisitionStep("item", item, locationName, `collected after reaching MAGIC${containerCounts.MAGIC - 1}`);
-                addStoryStep("🔄 returned to", nodeId, null, `and collected ${item} (now accessible with higher magic level!)`, true);
+                let unlockedBy = reason || `reaching MAGIC${containerCounts.MAGIC - 1}`;
+                console.log(`🔄 Collected ${item} from ${locationName} (now accessible after ${unlockedBy}!)`)
+                addAcquisitionStep("item", item, locationName, `collected after ${unlockedBy}`);
+                addStoryStep("🔄 returned to", nodeId, null, `and collected ${item} (now accessible after ${unlockedBy}!)`, true);
             });
+        };
+        
+        const learnedSnapshot = () => [currentSpells.length, currentAbilities.length];
+        const recheckAfterLearning = ([spellCount, abilityCount]) => {
+            let learned = [...currentSpells.slice(spellCount), ...currentAbilities.slice(abilityCount)];
+            if (learned.length > 0) {
+                checkFailedItemLocationsForNewAccess(`learning ${learned.join(" and ")}`);
+            }
         };
         
         // Helper function to update crystal count when palace is completed
@@ -2617,6 +2645,7 @@ export class Z2Randomizer {
                     let locationMeta = nodeData.mappedLocation ? this.locationMetadata[nodeData.mappedLocation] : null;
 
                     // Process this location for spells and abilities
+                    let learnedBefore = learnedSnapshot();
                     this.processLocationForContent(
                         nextNode,
                         locationMeta,
@@ -2629,6 +2658,7 @@ export class Z2Randomizer {
                         containerCounts,
                         addAcquisitionStep
                     );
+                    recheckAfterLearning(learnedBefore);
                 });
                 continue; // Skip the normal node selection process after handling all
             }
@@ -2698,10 +2728,12 @@ export class Z2Randomizer {
                 });
                 console.log(`   🏫 Mapped items at this location:`, nodeData.mappedItems);
                 
+                let learnedBefore = learnedSnapshot();
                 this.processLocationForContent(nextNode, locationMeta, currentItems, currentSpells, currentAbilities, addStoryStep, updateContainerCount, failedLocations, containerCounts, addAcquisitionStep);
                 
                 // After learning a spell/ability, check for newly accessible items at the same location
                 this.processLocationItems(nextNode, nodeData, locationMeta, currentItems, currentSpells, currentAbilities, updateContainerCount, addAcquisitionStep, addStoryStep, containerCounts, failedItemLocations);
+                recheckAfterLearning(learnedBefore);
             }
             // Check if this location has items (use mapped items)
             else if (nodeData.mappedItems && nodeData.mappedItems.length > 0) {
@@ -2801,6 +2833,10 @@ export class Z2Randomizer {
         // Format the story as markdown
         let formattedStory = "# 🗡️ Link's Adventure Walkthrough\n\n";
         formattedStory += `*📍 Link begins his journey at ${this.getLocationDisplayName(startingNode)}...*\n\n`;
+        const startingGear = [...this.startingItems, ...this.startingSpells, ...this.startingAbilities];
+        if (startingGear.length) {
+            formattedStory += `*🎒 He starts with ${startingGear.join(", ")}.*\n\n`;
+        }
         
         // Add a brief summary
         formattedStory += `## 📈 Adventure Summary\n\n`;
@@ -3273,19 +3309,19 @@ export class Z2Randomizer {
             }
         }
         
-        // Check for THUNDER spell (8 magic containers requirement)
-        if (locationMeta.spell === "THUNDER") {
+        // The town that needs 8 magic containers (New Kasuto in vanilla) teaches its spell once Link has them
+        if (locationMeta.spellRequirements?.includes("MAGIC8")) {
             // Use the container count instead of filtering items array
             let magicContainerCount = containerCounts ? containerCounts.MAGIC : currentItems.filter(item => item === "MAGIC_CONTAINER").length;
             if (magicContainerCount >= 8) {
-                if (!currentSpells.includes("THUNDER")) {
-                    currentSpells.push("THUNDER");
-                    console.log(`   ⚡ Link has enough magic containers (${magicContainerCount}) and learned THUNDER!`);
-                    addAcquisitionStep("spell", "THUNDER", locationName, `(with ${magicContainerCount} magic containers)`);
-                    completedActions.push(`learned the THUNDER spell with ${magicContainerCount} magic containers`);
+                if (!currentSpells.includes(locationMeta.spell)) {
+                    currentSpells.push(locationMeta.spell);
+                    console.log(`   ⚡ Link has enough magic containers (${magicContainerCount}) and learned ${locationMeta.spell}!`);
+                    addAcquisitionStep("spell", locationMeta.spell, locationName, `(with ${magicContainerCount} magic containers)`);
+                    completedActions.push(`learned the ${locationMeta.spell} spell with ${magicContainerCount} magic containers`);
                 }
             } else {
-                console.log(`   ⚡ Cannot learn THUNDER yet (has ${magicContainerCount}/8 magic containers)`);
+                console.log(`   ⚡ Cannot learn ${locationMeta.spell} yet (has ${magicContainerCount}/8 magic containers)`);
                 hasFailedContent = true;
             }
         }
@@ -3304,9 +3340,9 @@ export class Z2Randomizer {
             if (locationMeta.ability && locationMeta.abilityRequirements && locationMeta.abilityRequirements.length > 0) {
                 failedReasons.push(`${locationMeta.ability} ability (needs: ${locationMeta.abilityRequirements.join(", ")})`);
             }
-            if (locationMeta.spell === "THUNDER") {
+            if (locationMeta.spellRequirements?.includes("MAGIC8")) {
                 let magicCount = containerCounts ? containerCounts.MAGIC : currentItems.filter(item => item === "MAGIC_CONTAINER").length;
-                failedReasons.push(`THUNDER spell (needs: 8 magic containers, has ${magicCount})`);
+                failedReasons.push(`${locationMeta.spell} spell (needs: 8 magic containers, has ${magicCount})`);
             }
             
             addStoryStep("🏫 went to", nodeId, null, `but couldn't access: ${failedReasons.join(", ")}`);
@@ -3333,7 +3369,7 @@ export class Z2Randomizer {
         blockedPaths.forEach((requirements, pathName) => {
             requirements.forEach(requirement => {
                 // Parse OR requirements (e.g., "ITEM1|ITEM2")
-                let alternatives = requirement.split("|").map(alt => alt.trim());
+                let alternatives = requirement.split(/[|&]/).map(alt => alt.trim());
                 alternatives.forEach(alt => {
                     if (!items.includes(alt) && !spells.includes(alt) && !abilities.includes(alt)) {
                         if (!itemNeeds.has(alt)) {
@@ -3377,10 +3413,7 @@ export class Z2Randomizer {
             // Check if we're close to satisfying any requirements
             let missingItems = [];
             requirements.forEach(requirement => {
-                let alternatives = requirement.split("|").map(alt => alt.trim());
-                let hasSome = alternatives.some(alt => 
-                    items.includes(alt) || spells.includes(alt) || abilities.includes(alt)
-                );
+                let hasSome = this.evaluateRequirement(requirement, items, spells, abilities);
                 if (!hasSome) {
                     missingItems.push(requirement);
                 }
@@ -3396,45 +3429,7 @@ export class Z2Randomizer {
         return false;
     };
 
-    randomizeEnemiesAndPalaces = () => {
-        Object.keys(this.levels).forEach((key) => {
-            let {enemies} = this.levels[key];
-            // console.log(key);
-            enemies.forEach((enemy, index) => {
-                if ([4].includes(enemy.mapSet)) {
-                    return;
-                }
-
-                if (ENEMY_RANDO_EXCLUSIONS[enemy.mapSet].includes(enemy.enemyNumber)) {
-                    return;
-                }
-
-                let acceptableEnemies = Object.keys(ENEMY_MAPPINGS[enemy.mapSet]);
-                acceptableEnemies = acceptableEnemies.filter(key => !ENEMY_RANDO_EXCLUSIONS[enemy.mapSet].includes(parseInt(key)));
-
-                let originalEnemyData = ENEMY_MAPPINGS[enemy.mapSet][enemy.enemyNumber];
-
-                let chosenEnemy = this.chooseRandomNode(acceptableEnemies);
-                let chosenEnemyData = ENEMY_MAPPINGS[enemy.mapSet][chosenEnemy];
-                
-                let heightDifference = 0;
-                let newY = 0;
-                if (chosenEnemyData && originalEnemyData) {
-                    heightDifference = chosenEnemyData.height - originalEnemyData.height;
-
-                    if (chosenEnemyData.height !== 0) {
-                        newY = enemy.y - heightDifference;
-                    }
-                }
-
-                this.levels[key].enemies[index] = {
-                    ...enemy,
-                    y: newY,
-                    enemyNumber: chosenEnemy
-                }
-            })
-        })
-
-        return this.levels;
+    randomizeEnemiesAndPalaces = (options = {}) => {
+        return randomizeEnemyLevels(this.levels, this.randomNumberGenerator, options);
     }
 }

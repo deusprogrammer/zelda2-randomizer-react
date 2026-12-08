@@ -18,17 +18,17 @@ const OVERWORLD_SMALL_OBJECTS = {
     0x1: {name: "cross",                        height: 1, width: 1, type: "wide"},
     0x2: {name: "angled cross",                 height: 1, width: 1, type: "wide"},
     0x3: {name: "tree stump",                   height: 2, width: 1, type: "tall", solid: true},
-    0x4: {name: "stone table",                  height: 4, width: 4, type: "tall", solid: true},
-    0x5: {name: "zelda",                        height: 1, width: 2, type: "wide"},
+    0x4: {name: "stone table",                  height: 3, width: 4, type: "tall", solid: true},
+    0x5: {name: "locked door",                  height: 3, width: 1, type: "tall", locked: true},
     0x6: {name: "zelda",                        height: 1, width: 2, type: "wide"},
-    0x7: {name: "pit",                          height: 1, width: 1, type: "wide"},
-    0x8: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0x9: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0xA: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0xB: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0xC: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0xD: {name: "cloud",                        height: 1, width: 1, type: "wide"},
-    0xE: {name: "cloud",                        height: 1, width: 1, type: "wide"},
+    0x7: {name: "zelda",                        height: 1, width: 2, type: "wide"},
+    0x8: {name: "pit",                          height: 1, width: 1, type: "tall", toGround: true, clear: true},
+    0x9: {name: "cloud",                        height: 1, width: 2, type: "wide"},
+    0xA: {name: "cloud",                        height: 1, width: 2, type: "wide"},
+    0xB: {name: "cloud",                        height: 1, width: 2, type: "wide"},
+    0xC: {name: "cloud",                        height: 1, width: 2, type: "wide"},
+    0xD: {name: "cloud",                        height: 1, width: 2, type: "wide"},
+    0xE: {name: "cloud",                        height: 1, width: 2, type: "wide"},
     0xF: {name: "cloud",                        height: 1, width: 1, type: "wide"},
 }
 
@@ -63,27 +63,27 @@ const OVERWORLD_LARGE_OBJECTS = [
     0xB: { name: "background bricks",           height: 1, width: 1, type: "wide"},
     0xC: { name: "volcano background",          height: 1, width: 1, type: "wide"},
     0xD: { name: "handy glove block",           height: 1, width: 1, type: "tall", solid: true, breakable: true},
-    0xE: { name: "rock floor",                  height: 2, width: 1, type: "wide", solid: true},
-    0xF: { name: "stone spire",                 height: 2, width: 1, type: "tall", solid: true},
+    0xE: { name: "rock floor",                  height: 1, width: 1, type: "tall", solid: true},
+    0xF: { name: "stone spire",                 height: 1, width: 1, type: "tall", solid: true},
 }
 ]
 
 const TOWN_SMALL_OBJECTS = {
-    0x0: { name: "open door grass",             height: 3, width: 1, type: "wide", clear: true},
-    0x1: { name: "closed door grass",           height: 3, width: 1, type: "wide", clear: true},
-    0x2: { name: "open door h bricks",          height: 3, width: 1, type: "wide", clear: true},
-    0x3: { name: "open door v bricks",          height: 3, width: 1, type: "wide", clear: true},
-    0x4: { name: "stone table",                 height: 1, width: 1, type: "wide"},
+    0x0: { name: "closed door grass",           height: 4, width: 1, type: "wide", clear: true},
+    0x1: { name: "open door grass",             height: 4, width: 1, type: "wide", clear: true},
+    0x2: { name: "open door h bricks",          height: 4, width: 1, type: "wide", clear: true},
+    0x3: { name: "open door v bricks",          height: 4, width: 1, type: "wide", clear: true},
+    0x4: { name: "background wall",             height: 1, width: 2, type: "tall", toGround: true},
     0x5: { name: "chair",                       height: 1, width: 1, type: "wide"},
-    0x6: { name: "?",                           height: 1, width: 1, type: "wide"},
-    0x7: { name: "cloud",                       height: 1, width: 1, type: "wide"},
-    0x8: { name: "table",                       height: 1, width: 1, type: "wide"},
-    0x9: { name: "bench",                       height: 1, width: 1, type: "wide"},
+    0x6: { name: "cloud",                       height: 1, width: 2, type: "wide"},
+    0x7: { name: "cloud",                       height: 1, width: 2, type: "wide"},
+    0x8: { name: "table",                       height: 2, width: 2, type: "wide"},
+    0x9: { name: "bench",                       height: 1, width: 5, type: "wide"},
     0xA: { name: "cross",                       height: 1, width: 1, type: "wide"},
-    0xB: { name: "cloud",                       height: 1, width: 1, type: "wide"},
-    0xC: { name: "cloud",                       height: 1, width: 1, type: "wide"},
-    0xD: { name: "cloud",                       height: 1, width: 1, type: "wide"},
-    0xE: { name: "cloud",                       height: 1, width: 1, type: "wide"},
+    0xB: { name: "chimney",                     height: 1, width: 2, type: "wide"},
+    0xC: { name: "chimney",                     height: 1, width: 2, type: "wide"},
+    0xD: { name: "church bell",                 height: 1, width: 1, type: "wide"},
+    0xE: { name: "locked door",                 height: 3, width: 1, type: "tall", locked: true},
     0xF: { name: "cloud",                       height: 1, width: 1, type: "wide"},
 }
 
@@ -96,14 +96,14 @@ const TOWN_LARGE_OBJECTS = [
     0x5: { name: "brick building",              height: 1, width: 1, type: "wide", toGround: true},
     0x6: { name: "white building",              height: 1, width: 1, type: "wide", toGround: true},
     0x7: { name: "grass building",              height: 1, width: 1, type: "wide", toGround: true},
-    0x8: { name: "white brick wall",            height: 1, width: 1, type: "wide"},
+    0x8: { name: "white brick wall",            height: 1, width: 1, type: "wide", toGround: true},
     0x9: { name: "log building",                height: 1, width: 1, type: "wide", toGround: true},
     0xA: { name: "brown windows square",        height: 2, width: 1, type: "wide"},
     0xB: { name: "gray windows round",          height: 2, width: 1, type: "wide"},
     0xC: { name: "brown windows round",         height: 2, width: 1, type: "wide"},
     0xD: { name: "blue bricks",                 height: 2, width: 1, type: "wide", solid: true},
-    0xE: { name: "column",                      height: 2, width: 1, type: "tall"},
-    0xF: { name: "castle background bricks",    height: 1, width: 1, type: "tall"},
+    0xE: { name: "column",                      height: 1, width: 1, type: "tall"},
+    0xF: { name: "castle background bricks",    height: 1, width: 1, type: "wide"},
 },{
     0x1: { name: "",                            height: 2, width: 1, type: "wide", solid: true},
     0x2: { name: "cross thatched roof",         height: 2, width: 1, type: "wide", solid: true},
@@ -112,33 +112,33 @@ const TOWN_LARGE_OBJECTS = [
     0x5: { name: "brick building",              height: 1, width: 1, type: "wide", toGround: true},
     0x6: { name: "white building",              height: 1, width: 1, type: "wide", toGround: true},
     0x7: { name: "grass building",              height: 1, width: 1, type: "wide", toGround: true},
-    0x8: { name: "white brick wall",            height: 1, width: 1, type: "wide", solid: true},
+    0x8: { name: "white brick wall",            height: 1, width: 1, type: "wide", solid: true, toGround: true},
     0x9: { name: "log building",                height: 1, width: 1, type: "wide"},
     0xA: { name: "brown windows square",        height: 2, width: 1, type: "wide"},
     0xB: { name: "gray windows round",          height: 2, width: 1, type: "wide"},
     0xC: { name: "brown windows round",         height: 2, width: 1, type: "wide"},
     0xD: { name: "blue bricks",                 height: 2, width: 1, type: "tall", solid: true},
-    0xE: { name: "column",                      height: 2, width: 1, type: "tall"},
-    0xF: { name: "castle background bricks",    height: 1, width: 1, type: "tall"},
+    0xE: { name: "column",                      height: 1, width: 1, type: "tall"},
+    0xF: { name: "castle background bricks",    height: 1, width: 1, type: "wide"},
 }
 ]
 
 const PALACE_SMALL_OBJECTS = {
-    0x0: { name: "window",                      height: 4, width: 1, type: "tall"},
-    0x1: { name: "rightward unicorn",           height: 1, width: 1, type: "tall"},
-    0x2: { name: "leftward wolf",               height: 1, width: 1, type: "tall"},
+    0x0: { name: "window",                      height: 2, width: 1, type: "tall"},
+    0x1: { name: "rightward unicorn",           height: 2, width: 1, type: "tall"},
+    0x2: { name: "leftward wolf",               height: 2, width: 1, type: "tall"},
     0x3: { name: "crystal statue",              height: 5, width: 4, type: "tall"},
     0x4: { name: "crystal statue",              height: 5, width: 4, type: "wide"},
     0x5: { name: "locked door",                 height: 3, width: 1, type: "wide", locked: true},
     0x6: { name: "locked door",                 height: 3, width: 1, type: "wide", locked: true},
-    0x7: { name: "cloud",                       height: 1, width: 1, type: "wide"},
-    0x8: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
+    0x7: { name: "cloud",                       height: 1, width: 2, type: "wide"},
+    0x8: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
     0x9: { name: "ironknuckle statue",          height: 2, width: 1, type: "wide"},
-    0xA: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
-    0xB: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
-    0xC: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
-    0xD: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
-    0xE: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
+    0xA: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
+    0xB: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
+    0xC: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
+    0xD: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
+    0xE: { name: "small cloud",                 height: 1, width: 2, type: "wide"},
     0xF: { name: "small cloud",                 height: 1, width: 1, type: "wide"},
 }
 
@@ -149,15 +149,15 @@ const PALACE_LARGE_OBJECTS = [
     0x3: { name: "breakable blocks",            height: 1, width: 1, type: "wide", solid: true, breakable: true},
     0x4: { name: "steel blocks",                height: 1, width: 1, type: "wide", solid: true},
     0x5: { name: "breaking bridge",             height: 1, width: 1, type: "wide", solid: true, collapsing: true},
-    0x6: { name: "breakable blocks",            height: 1, width: 1, type: "wide", solid: true, breakable: true},
+    0x6: { name: "bridge",                      height: 2, width: 1, type: "wide", solid: true},
     0x7: { name: "horizontal bricks",           height: 2, width: 1, type: "wide", solid: true},
     0x8: { name: "curtains",                    height: 2, width: 1, type: "wide"},
     0x9: { name: "breakable blocks",            height: 2, width: 1, type: "wide", solid: true, breakable: true},
-    0xA: { name: "horizontal bricks",           height: 2, width: 1, type: "wide", solid: true},
+    0xA: { name: "walk-thru bricks",            height: 2, width: 1, type: "wide", clear: true},
     0xB: { name: "breakable blocks",            height: 1, width: 1, type: "tall", solid: true, breakable: true},
-    0xC: { name: "walk-thru bricks",            height: 1, width: 1, type: "tall", clear: true},
-    0xD: { name: "breakable blocks",            height: 1, width: 1, type: "tall", solid: true, breakable: true},
-    0xE: { name: "pit",                         height: 2, width: 1, type: "tall", clear: true},
+    0xC: { name: "column",                      height: 1, width: 1, type: "tall", solid: true},
+    0xD: { name: "pit",                         height: 1, width: 1, type: "tall", clear: true},
+    0xE: { name: "pit",                         height: 1, width: 1, type: "tall", clear: true},
     0xF: { name: "horizontal pit",              height: 1, width: 1, type: "wide", clear: true, toGround: true},
 },
 {
@@ -166,18 +166,45 @@ const PALACE_LARGE_OBJECTS = [
     0x3: { name: "breakable blocks",            height: 1, width: 1, type: "wide", solid: true, breakable: true},
     0x4: { name: "steel blocks",                height: 1, width: 1, type: "wide", solid: true},
     0x5: { name: "breaking bridge",             height: 1, width: 1, type: "wide", solid: true, collapsing: true},
-    0x6: { name: "breakable blocks",            height: 1, width: 1, type: "wide", solid: true, breakable: true},
+    0x6: { name: "bridge",                      height: 2, width: 1, type: "wide", solid: true},
     0x7: { name: "horizontal bricks",           height: 2, width: 1, type: "wide", solid: true},
     0x8: { name: "curtains",                    height: 2, width: 1, type: "wide"},
     0x9: { name: "breakable blocks",            height: 2, width: 1, type: "wide", solid: true, breakable: true},
-    0xA: { name: "horizontal bricks",           height: 2, width: 1, type: "wide", solid: true},
+    0xA: { name: "walk-thru bricks",            height: 2, width: 1, type: "wide", clear: true},
     0xB: { name: "breakable blocks",            height: 1, width: 1, type: "tall", solid: true, breakable: true},
-    0xC: { name: "walk-thru bricks",            height: 1, width: 1, type: "tall", clear: true},
-    0xD: { name: "breakable blocks",            height: 1, width: 1, type: "tall", solid: true, breakable: true},
-    0xE: { name: "pit",                         height: 2, width: 1, type: "tall", clear: true},
+    0xC: { name: "column",                      height: 1, width: 1, type: "tall", solid: true},
+    0xD: { name: "pit",                         height: 1, width: 1, type: "tall", clear: true},
+    0xE: { name: "pit",                         height: 1, width: 1, type: "tall", clear: true},
     0xF: { name: "horizontal pit",              height: 1, width: 1, type: "wide", clear: true, toGround: true},
 }
 ]
+
+const GREAT_PALACE_SMALL_OBJECTS = {
+    ...PALACE_SMALL_OBJECTS,
+    0x3: { name: "leftward wolf", height: 2, width: 1, type: "tall" },
+    0x4: { name: "leftward wolf", height: 2, width: 1, type: "tall" },
+    0x6: { name: "pit", height: 1, width: 1, type: "tall", toGround: true, clear: true },
+    0x9: { name: "zelda", height: 1, width: 2, type: "wide" },
+    0xA: { name: "fokka statue", height: 2, width: 1, type: "tall" }
+};
+
+const GREAT_PALACE_LARGE_OBJECTS = {
+    0x1: { name: "canopy", height: 1, width: 1, type: "wide" },
+    0x2: { name: "bricks", height: 1, width: 1, type: "wide", solid: true },
+    0x3: { name: "breakable blocks", height: 1, width: 1, type: "wide", solid: true, breakable: true },
+    0x4: { name: "pedestal blocks", height: 1, width: 1, type: "wide", solid: true },
+    0x5: { name: "castle bricks", height: 1, width: 1, type: "wide" },
+    0x6: { name: "castle carpet", height: 1, width: 1, type: "wide" },
+    0x7: { name: "breaking bridge", height: 1, width: 1, type: "wide", solid: true, collapsing: true },
+    0x8: { name: "bridge", height: 2, width: 1, type: "wide", solid: true },
+    0x9: { name: "bricks", height: 2, width: 1, type: "wide", solid: true },
+    0xA: { name: "curtains", height: 2, width: 1, type: "wide" },
+    0xB: { name: "walk-thru bricks", height: 2, width: 1, type: "wide", clear: true },
+    0xC: { name: "breakable blocks", height: 2, width: 1, type: "wide", solid: true, breakable: true },
+    0xD: { name: "breakable blocks", height: 1, width: 1, type: "tall", solid: true, breakable: true },
+    0xE: { name: "barrier background", height: 1, width: 1, type: "tall" },
+    0xF: { name: "column", height: 1, width: 1, type: "tall", solid: true }
+};
 
 export const ENEMY_MAPPINGS = [
     {
@@ -447,10 +474,10 @@ export const ENEMY_MAPPINGS = [
 export const ENEMY_RANDO_EXCLUSIONS = [
     // West Hyrule, Death Mountain (mapSet 0) - crashes: 0x08-0x09, 0x23-0xFF
     [0x0, 0x1, 0x2, 0x8, 0x9, 0xb, 0xc, 0x13, ...Array.from({length: 0xFF - 0x23 + 1}, (_, i) => 0x23 + i)],
-    // East Hyrule, Maze Island (mapSet 1) - crashes: 0x08-0x09, 0x1E-0xFF  
-    [0x0, 0x1, 0x2, 0x8, 0x9, 0xb, 0xc, 0x13, ...Array.from({length: 0xFF - 0x1E + 1}, (_, i) => 0x1E + i)],
-    // Additional overworld areas (mapSet 2, 3) - same as West Hyrule pattern
+    // Second western list (mapSet 1, Death Mountain): same bank as set 0.
     [0x0, 0x1, 0x2, 0x8, 0x9, 0xb, 0xc, 0x13, ...Array.from({length: 0xFF - 0x23 + 1}, (_, i) => 0x23 + i)],
+    // Eastern lists (mapSets 2 and 3, including Maze Island): IDs end at $1D.
+    [0x0, 0x1, 0x2, 0x8, 0x9, 0xb, 0xc, 0x13, ...Array.from({length: 0xFF - 0x1E + 1}, (_, i) => 0x1E + i)],
     [0x0, 0x1, 0x2, 0x8, 0x9, 0xb, 0xc, 0x13, ...Array.from({length: 0xFF - 0x1E + 1}, (_, i) => 0x1E + i)],
     // Towns (mapSet 4) - crashes: 0x08, 0x25-0xFF
     [0x0, 0x1, 0x2, 0x8, ...Array.from({length: 0xFF - 0x25 + 1}, (_, i) => 0x25 + i)],
@@ -458,8 +485,8 @@ export const ENEMY_RANDO_EXCLUSIONS = [
     [0x00, 0x01, 0x02, 0x05, 0x08, 0x09, 0xd, 0xf, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x20, 0x21, 0x22, ...Array.from({length: 0xFF - 0x24 + 1}, (_, i) => 0x24 + i)],
     // Palace 3,4,6 (mapSet 6) - crashes: 0x24-0xFF
     [0x00, 0x01, 0x02, 0x05, 0x08, 0x09, 0xd, 0xf, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x20, 0x21, 0x22, ...Array.from({length: 0xFF - 0x24 + 1}, (_, i) => 0x24 + i)],
-    // Great Palace (mapSet 7) - crashes: 0x24-0xFF
-    [0x00, 0x01, 0x02, 0x08, 0x09, 0xb, 0xc, 0x13, 0x1b, 0x1c, 0x1f, 0x20, 0x21, 0x22, 0x23, ...Array.from({length: 0xFF - 0x24 + 1}, (_, i) => 0x24 + i)]
+    // Great Palace: also avoid the ASM's glitched Deelers ($0D/$0E) and orange Fokka ($18).
+    [0x00, 0x01, 0x02, 0x08, 0x09, 0xb, 0xc, 0xd, 0xe, 0x13, 0x18, 0x1b, 0x1c, 0x1f, 0x20, 0x21, 0x22, 0x23, ...Array.from({length: 0xFF - 0x24 + 1}, (_, i) => 0x24 + i)]
 ]
 
 export const SMALL_OBJECTS = [
@@ -470,7 +497,7 @@ export const SMALL_OBJECTS = [
     TOWN_SMALL_OBJECTS,
     PALACE_SMALL_OBJECTS,
     PALACE_SMALL_OBJECTS,
-    PALACE_SMALL_OBJECTS
+    GREAT_PALACE_SMALL_OBJECTS
 ]
 
 export const LARGE_OBJECT_SETS = [
@@ -481,7 +508,7 @@ export const LARGE_OBJECT_SETS = [
     TOWN_LARGE_OBJECTS,
     PALACE_LARGE_OBJECTS,
     PALACE_LARGE_OBJECTS,
-    PALACE_LARGE_OBJECTS
+    [GREAT_PALACE_LARGE_OBJECTS, GREAT_PALACE_LARGE_OBJECTS]
 ]
 
 // Item Priority Classification for Two-Phase Placement

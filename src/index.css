@@ -1,13 +1,27 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+:root {
+  color-scheme: dark;
+  --bg: #0c1513;
+  --surface: #15231e;
+  --surface-raised: #1d3028;
+  --border: #31483b;
+  --text: #e9eee5;
+  --muted: #a4b8aa;
+  --gold: #e7c675;
+  --green: #81b996;
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--text);
+  background: radial-gradient(ellipse at 75% 0, #21382b 0, transparent 55%), var(--bg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+button, input, select, textarea { font: inherit; }
+a { color: var(--gold); text-underline-offset: 4px; }
+a:hover { color: #fff0bc; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+::selection { color: var(--bg); background: var(--gold); }

@@ -30,6 +30,8 @@ export default ({level: {exits: data}}) => {
     return (
         <div className="level-exit-data">
             <h5>Level Exits</h5>
+            <p>These are the raw connection slots. Floor drops reuse left/down/up/right
+                for source screens 1/2/3/4 respectively; they are not always directional exits.</p>
             <table className="data-table striped row-labeled col-labeled">
                 <tr>
                     <th>Direction</th>

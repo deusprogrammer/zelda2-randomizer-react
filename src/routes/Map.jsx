@@ -2,16 +2,20 @@ import { useEffect, useState } from 'react';
 
 import { useAtom } from "jotai";
 import { useNavigate, useParams, useLocation } from "react-router";
+import { Link, Navigate } from "react-router-dom";
 import { romAtom } from "../atoms/rom.atom";
 import MapSideView from "../components/MapSideView";
-import { getLocationByKey, getMap, getMapByKey } from '../lib/zelda2/Z2Utils';
+import MapTraversal from "../components/MapTraversal";
+import { findPalaceRooms, PALACES } from "../lib/zelda2/Z2PalaceGraph";
+import { getLocationByKey, getMapByKey } from '../lib/zelda2/Z2Utils';
+import { toast } from 'react-toastify';
 
-export default () => {
+export default function Map() {
     const [ connectionData, setConnectionData ] = useState({});
     const [ connectionDataTemp, setConnectionDataTemp ] = useState("");
     const [ romData ] = useAtom(romAtom);
     let { mapNumber, mapSet, locationKey } = useParams();
-    const { pathname } = useLocation();
+    const { pathname, search } = useLocation();
     const navigate = useNavigate();
 
     const nextMap = () => {
@@ -27,7 +31,7 @@ export default () => {
             }
         }
 
-        navigate(`/maps/${nextMapSet}/${nextMapNumber}`);
+        navigate(`${process.env.PUBLIC_URL}/maps/${nextMapSet}/${nextMapNumber}${search}`);
     }
 
     const prevMap = () => {
@@ -43,7 +47,7 @@ export default () => {
             }
         }
 
-        navigate(`/maps/${nextMapSet}/${nextMapNumber}`);
+        navigate(`${process.env.PUBLIC_URL}/maps/${nextMapSet}/${nextMapNumber}${search}`);
     }
 
     useEffect(() => {
@@ -93,15 +97,20 @@ export default () => {
     }, [pathname]);
 
     const storeConnectionData = () => {
-        let copy = {...connectionData};
-        copy[`${mapSet}:${mapNumber}`] = JSON.parse(connectionDataTemp);
-        setConnectionData(copy);
-        localStorage.setItem("connectionData", JSON.stringify(copy));
+        try {
+            let copy = {...connectionData};
+            copy[`${mapSet}:${mapNumber}`] = JSON.parse(connectionDataTemp);
+            localStorage.setItem("connectionData", JSON.stringify(copy));
+            setConnectionData(copy);
+            toast.success("Room connections saved.");
+        } catch (error) {
+            console.error("Unable to save room connections:", error);
+            toast.error(`Unable to save room connections: ${error.message}`);
+        }
     }
 
-    if (!romData || mapNumber == 63) {
-        navigate(`${process.env.PUBLIC_URL}/`);
-        return;
+    if (!romData || mapNumber === "63") {
+        return <Navigate to={`${process.env.PUBLIC_URL}/`} replace />;
     }
 
     if (mapSet === "6" && mapNumber === "58") {
@@ -111,27 +120,41 @@ export default () => {
     let location, map, enemyData;
     if (locationKey) {
         [location] = getLocationByKey(romData, locationKey);
-        map = getMapByKey(romData, locationKey);
-        mapSet = location.mapSet;
-        mapNumber = location.mapNumber;
+        if (location) {
+            map = getMapByKey(romData, locationKey);
+            mapSet = map.mapSetNumber;
+            mapNumber = location.mapNumber;
+            enemyData = map.enemyData;
+        }
     } else {
-        map = romData.sideViewMaps[mapSet][mapNumber];
-        enemyData = romData.enemyData[mapSet][mapNumber];
+        map = romData.sideViewMaps[mapSet]?.[mapNumber];
+        enemyData = map?.enemyData;
     }
+
+    if (!map) {
+        return <div role="alert">This room could not be found. <Link to={`${process.env.PUBLIC_URL}/`}>Return to the world map</Link></div>;
+    }
+
+    const palace = PALACES.find(candidate => candidate.mapSet === Number(mapSet) &&
+        findPalaceRooms(romData.sideViewMaps[candidate.mapSet], candidate.entrance).includes(Number(mapNumber)));
 
     return (
         <>
-            <h2>Map</h2>
+            <div className="page-heading">
+                <p className="eyebrow">EXPLORE HYRULE</p>
+                <h1>Room {mapSet} / {mapNumber}</h1>
+                {palace && <p><Link to={`${process.env.PUBLIC_URL}/palaces/${palace.id}`}>Part of {palace.name} ({palace.id}) — palace traversal</Link></p>}
+            </div>
             <div style={{textAlign: "center"}}>
                 <button onClick={prevMap}>Prev Map</button><button onClick={nextMap}>Next Map</button>
             </div>
-            <div style={{display: "flex", flexDirection: "row", gap: "10px", justifyContent: "center"}}>
-                <textarea style={{width: "50%", height: "150px"}} onChange={({target: {value}}) => {setConnectionDataTemp(value)}} value={connectionDataTemp} />
-                <br />
+            <div className="connection-editor">
+                <textarea aria-label="Room connections JSON" onChange={({target: {value}}) => {setConnectionDataTemp(value)}} value={connectionDataTemp} />
                 <button onClick={storeConnectionData}>Store</button>
             </div>
             <MapSideView location={location} map={map} enemyData={enemyData} />
-            {mapSet === "6" && mapNumber === "58" ? <img src={`${process.env.PUBLIC_URL}/derpybarba.png`} className="popup" /> : null}
+            <MapTraversal level={map} mapSet={Number(mapSet)} mapNumber={Number(mapNumber)} />
+            {mapSet === "6" && mapNumber === "58" ? <img src={`${process.env.PUBLIC_URL}/derpybarba.png`} className="popup" alt="" /> : null}
         </>
     )
 }

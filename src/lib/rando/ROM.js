@@ -4,6 +4,9 @@ import { CONTINENT_EXIT_MAPPINGS, CREDITS_OFFSET, OVERWORLD_SPRITE_MAPPING, PALA
 import { stringToZ2Bytes } from "../zelda2/Z2Utils";
 import itemMetaData from '../zelda2/templates/z2-vanilla.items';
 import locationMetadata from '../zelda2/templates/z2-location.meta';
+import { isEnemyRecordInBank } from "../zelda2/Z2Enemies";
+import { writePalaceLayout } from "../zelda2/Z2PalaceItems";
+import { writePalaceRooms } from "../zelda2/Z2PalaceRooms";
 
 const LAST_BIT_MASK = 1 >>> 0;
 const ITEM_MAP = {"CANDLE": 0x0, "HANDY_GLOVE": 0x1, "RAFT": 0x2, "BOOTS": 0x3, "RECORDER": 0x4, "CROSS": 0x5, "HAMMER": 0x6, "MAGIC_KEY": 0x7, "KEY": 0x8, "": 0x9, "50PB": 0xA, "100PB": 0xB, "200PB": 0xC, "500PB": 0xD, "MAGIC_CONTAINER": 0xE, "HEART_CONTAINER": 0xF, "BLUE_JAR": 0x10, "RED_JAR": 0x11, "1UP": 0x12, "CHILD": 0x13, "TROPHY": 0x14, "MEDICINE": 0x15};
@@ -437,11 +440,56 @@ export class ROM {
         return compressedMap;
     }
 
+    writeMaps = (mapData, graphData = {}) => {
+        const compressed = mapData.map((blocks, continent) => this.compressMap([...blocks], continent, graphData));
+        if (compressed.some(blocks => blocks.length > 0x580)) {
+            throw new Error("Compressed overworld exceeds its allocated ROM space.");
+        }
+        compressed.forEach((blocks, continent) =>
+            this.writeBytesToROM(RANDO_MAP_OFFSETS[continent], blocks.map(({length, type}) => (length << 4) | type)));
+    }
+
+    patchEnemies = levelData => {
+        const valid = new Map();
+        const listRecords = list => [...(list?.enemies || []), ...(list?.strongEnemies || [])];
+        this.romData.enemyData.forEach((maps, mapSet) => maps.forEach(list => listRecords(list).forEach(enemy =>
+            valid.set(enemy._metadata.y.offset, { ...enemy, mapSet }))));
+        const writes = new Map();
+        const skipped = new Set();
+        Object.entries(levelData).forEach(([key, {enemies}]) => enemies.forEach(enemy => {
+            const list = this.romData.enemyData[enemy.mapSet]?.[enemy.mapNumber];
+            if (list?.invalidReason) {
+                skipped.add(key);
+                return;
+            }
+            const offset = enemy._metadata?.y?.offset;
+            const original = valid.get(offset);
+            if (!isEnemyRecordInBank(enemy) || !original || original.mapSet !== enemy.mapSet ||
+                !listRecords(list).some(entry => entry._metadata.y.offset === offset)) {
+                throw new Error(`Refusing to patch an unverified enemy record in ${key} at ${offset}.`);
+            }
+            const id = Number(enemy.enemyNumber);
+            const {y} = enemy;
+            if (!Number.isInteger(id) || id < 0 || id > 63 ||
+                !Number.isInteger(y) || y < 0 || y > 15 || (y & 8) !== (original.y & 8)) {
+                throw new Error(`Invalid enemy ID, Y coordinate or spawn flag in ${key} at ${offset}.`);
+            }
+            const bytes = [(this.rom[offset] & 0x0f) | (y << 4), (this.rom[offset + 1] & 0xc0) | id];
+            const previous = writes.get(offset);
+            if (previous && (previous[0] !== bytes[0] || previous[1] !== bytes[1])) {
+                throw new Error(`Conflicting replacements for shared enemy record at ${offset}.`);
+            }
+            writes.set(offset, bytes);
+        }));
+        if (skipped.size) console.warn(`Did not patch invalid enemy lists: ${[...skipped].join(", ")}`);
+        writes.forEach((bytes, offset) => this.writeBytesToROM(offset, bytes));
+    }
+
     /**
      * Patch the ROM with the graph
-     * @param {string} fileName 
+     * @param {Object} palaceItems optional palace key (and room) layout from derivePalaceLogic
      */
-    patchRom = (graphData, mapData, levelData) => {
+    patchRom = (graphData, mapData, levelData, palaceItems = null) => {
         // Patch ROM here
         console.log("PATCHING ROM...");
 
@@ -494,7 +542,8 @@ export class ROM {
 
             // Set item locations
             if (mappedItems) {
-                itemMetaData[mappedLocation].forEach((romOffset, index) => {
+                // A palace's big item moves with its room when palace rooms are shuffled.
+                (palaceItems?.itemOffsets?.[mappedLocation] || itemMetaData[mappedLocation]).forEach((romOffset, index) => {
                     // Patch the rom location with the new item
                     romOffset = parseInt(romOffset, 16);
                     this.writeByteToROM(romOffset, ITEM_MAP[mappedItems[index]]);
@@ -505,36 +554,12 @@ export class ROM {
             }
         });
         
-        // Compress each sprite map and write it to memory
-        for (let continent = 0; continent < 4; continent++) {
-            let compressedMap = this.compressMap(mapData[continent], continent, graphData);
-            let mapOffset = RANDO_MAP_OFFSETS[continent];
-
-            compressedMap.forEach(blockRun => {
-                let bytesWritten = 0;
-                bytesWritten = this.writeObjectToROM(blockRun, [
-                        {
-                            name: 'length',
-                            relOffset: 0x0,
-                            mask: 0b11110000
-                        },
-                        {
-                            name: 'type',
-                            relOffset: 0x0,
-                            mask: 0b00001111
-                        }
-                    ], mapOffset);
-                mapOffset += bytesWritten;
-            });
+        this.writeMaps(mapData, graphData);
+        this.patchEnemies(levelData);
+        if (palaceItems) {
+            writePalaceRooms(this.rom, palaceItems);
+            writePalaceLayout(this.rom, palaceItems);
         }
-
-        // Patch enemy data
-        Object.values(levelData).forEach(({enemies}) => {
-            enemies.forEach((enemy) => {
-                this.writeFieldToROM(enemy, "enemyNumber");
-                this.writeFieldToROM(enemy, "y");
-            });
-        });
 
         // Sign the ROM.
         let signature = stringToZ2Bytes("TKOS\0");

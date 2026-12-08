@@ -1,127 +1,86 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useAtom } from "jotai";
 import { useNavigate } from "react-router";
-import { explore } from "../lib/zelda2/Z2Utils";
+import { romAtom } from "../atoms/rom.atom";
+import { explore, OVERWORLD_SPRITE_SYMBOLS } from "../lib/zelda2/Z2Utils";
+import { createOverworldAtlas } from "../lib/zelda2/Z2Graphics";
+import { GraphicsControls, tileStyle, useTileAtlas } from "./RomGraphics";
 
-const OVERWORLD_SPRITE_SYMBOLS = [
-    {name: "Town", c: "T", color: "white", backgroundColor: "red"},
-    {name: "Cave", c: " ", color: "white", backgroundColor: "black"},
-    {name: "Palace", c: "P", color: "white", backgroundColor: "red"},
-    {name: "Bridge", c: "=", color: "black", backgroundColor: "yellow"},
-    {name: "Desert", c: " ", color: "white", backgroundColor: "sandybrown"},
-    {name: "Grass", c: " ", color: "white", backgroundColor: "lightgreen"},
-    {name: "Forest", c: " ", color: "white", backgroundColor: "green"},
-    {name: "Swamp", c: "~", color: "white", backgroundColor: "purple"},
-    {name: "Cemetary", c: "+", color: "white", backgroundColor: "purple"},
-    {name: "Road", c: " ", color: "white", backgroundColor: "peachpuff"},
-    {name: "Lava", c: " ", color: "white", backgroundColor: "crimson"},
-    {name: "Mountains", c: "^", color: "white", backgroundColor: "brown"},
-    {name: "Water", c: "~", color: "white", backgroundColor: "blue"},
-    {name: "Shallow Water", c: "~", color: "white", backgroundColor: "lightblue"},
-    {name: "Boulder", c: "O", color: "white", backgroundColor: "brown"},
-    {name: "Spider", c: "*", color: "white", backgroundColor: "red"}
-]
-
-export default ({maps, overworld: {locations, spriteMap, worldNumber}, terrainCells, mountainBorders}) => {
-    const [selectedSquare, setSelectedSquare] = useState("");
+export default function MapDisplay({ maps, overworld: { locations, spriteMap, worldNumber }, terrainCells, mountainBorders }) {
+    const [selectedSquare, setSelectedSquare] = useState(null);
+    const [sprites, setSprites] = useState(true);
+    const [romData] = useAtom(romAtom);
+    const graphics = romData?.graphics;
+    const build = useCallback(() => createOverworldAtlas(graphics), [graphics]);
+    const atlas = useTileAtlas(graphics, build);
+    const showSprites = sprites && !!atlas.url;
     const navigate = useNavigate();
+    const locationIndex = useMemo(() => new Map(Object.entries(locations).map(([id, location]) =>
+        [`${location.x},${location.y - 30}`, { id, ...location }])), [locations]);
+    const borders = useMemo(() => new Set((mountainBorders || []).map(({ x, y }) => `${x},${y - 30}`)), [mountainBorders]);
 
-    const printSpriteMap = () => {
-        let mapBlocks = [];
-        let i = 0;
-        for (let sprite of spriteMap) {
-            for (let j = 0; j < sprite.length + 1; j++) {
-                let x = i % 64;
-                let y = Math.floor(i / 64);
-                i++;
-    
-                let found = Object.keys(locations).find(key => {
-                    return locations[key].x === x && locations[key].y - 30 === y
-                });
-
-                let isolationZone = 0;
-                if (terrainCells && terrainCells[y][x]) {
-                    isolationZone = terrainCells[y][x].isolationZone;
-                }
-        
-                if (sprite.type === undefined) {
-                    mapBlocks.push(
-                        <div 
-                            key={`${x},${y}`}
-                            className={`map-square`}
-                            style={{color: "white", backgroundColor: "white"}}
-                            onMouseEnter={() => {setSelectedSquare({id: "", name: "Unknown", x, y: y + 30, items: []})}}
-                            onMouseLeave={() => {setSelectedSquare(null)}}
-                        >
-                            {' '}
-                        </div>
-                    );
-                    continue;
-                }
-
-                let {name, c, backgroundColor, color} = OVERWORLD_SPRITE_SYMBOLS[sprite.type];
-
-                let hasBorder; 
-                let border = '1px solid black';
-                if (mountainBorders) {
-                    hasBorder = mountainBorders.find(({x: x1, y: y1}) => x === x1 && y === y1 - 30);
-                    if (hasBorder) {
-                        border = '1px solid yellow';
-                    }
-                }
-
-                if (found) {
-                    let {mapNumber, mapSet, continent, locationKey} = locations[found];
-                    if (mapSet === 0 && continent === 0) {      // Overworld
-                        mapSet = worldNumber;
-                    } else if (mapSet === 1 || mapSet === 2) {  // Towns
-                        mapSet = 4;
-                    } else if (mapSet > 2) {
-                        mapSet = mapSet + 2;                    // Palaces
-                    }
-
-                    let items = explore(maps, mapSet, mapNumber);
-
-                    mapBlocks.push(
-                        <div 
-                            key={`${x},${y}`}
-                            className={`map-square blinking`} 
-                            style={{color, backgroundColor, border}}
-                            onClick={() => {navigate(`${process.env.PUBLIC_URL}/maps/${mapSet}/${mapNumber}`)}}
-                            onMouseEnter={() => {setSelectedSquare({id: found, name: locationKey || name, x, y: y + 30, isolationZone, items})}}
-                            onMouseLeave={() => {setSelectedSquare(null)}}
-                        >
-                            {c}
-                        </div>
-                    );
-                } else {
-                    mapBlocks.push(
-                        <div 
-                            key={`${x},${y}`}
-                            className={`map-square`}
-                            style={{color, backgroundColor, border}}
-                            onMouseEnter={() => {setSelectedSquare({id: "", name, x, y: y + 30, isolationZone, items: []})}}
-                            onMouseLeave={() => {setSelectedSquare(null)}}
-                        >
-                            {c}
-                        </div>
-                    );
-                }
+    const mapBlocks = [];
+    let index = 0;
+    for (const sprite of spriteMap) {
+        for (let j = 0; j <= sprite.length; j++, index++) {
+            const x = index % 64;
+            const y = Math.floor(index / 64);
+            const key = `${x},${y}`;
+            const location = locationIndex.get(key);
+            const symbol = OVERWORLD_SPRITE_SYMBOLS[sprite.type];
+            const { name = "Unknown", c = "?", color = "white", backgroundColor = "#424853" } = symbol || {};
+            let mapSet = location?.mapSet;
+            if (location) {
+                if (mapSet === 0 && location.continent === 0) mapSet = worldNumber;
+                else if (mapSet === 1 || mapSet === 2) mapSet = 4;
+                else if (mapSet > 2) mapSet += 2;
             }
+            const locationName = location?.locationKey || location?.id || name;
+            const select = () => setSelectedSquare({
+                id: location?.id || "", name: locationName, x, y: y + 30,
+                isolationZone: terrainCells?.[y]?.[x]?.isolationZone || 0,
+                items: location ? explore(maps, mapSet, location.mapNumber) : []
+            });
+            const openLocation = () => {
+                const palace = location.locationKey || location.id;
+                const query = /^P[1-6]$/.test(palace) ? `?palace=${palace}` : "";
+                navigate(`${process.env.PUBLIC_URL}/maps/${mapSet}/${location.mapNumber}${query}`);
+            };
+            const Tag = location ? "button" : "div";
+            mapBlocks.push(
+                <Tag key={key} type={location ? "button" : undefined}
+                    className={`map-square${location ? " map-location" : ""}`}
+                    title={`${locationName} (${x}, ${y + 30})`}
+                    aria-label={location ? `${locationName} (${x}, ${y + 30})` : undefined}
+                    style={{
+                        color, backgroundColor,
+                        ...(showSprites && symbol ? tileStyle(atlas.url, sprite.type) : {}),
+                        ...(borders.has(key) ? { boxShadow: "inset 0 0 0 1px yellow" } : {})
+                    }}
+                    onClick={location ? openLocation : undefined}
+                    onFocus={select} onBlur={() => setSelectedSquare(null)}
+                    onMouseEnter={select} onMouseLeave={() => setSelectedSquare(null)}>
+                    {showSprites && symbol ? null : c}
+                </Tag>
+            );
         }
-
-        return <div className="map-container">{mapBlocks}</div>;
     }
 
     return (
-        <div>
-            {selectedSquare ? 
-                <div style={{display: "inline-block", position: "fixed", top: "0px", left: "0px", padding: "20px", backgroundColor: "gray", color: "white"}}>
-                    <h6>{selectedSquare.id}[{selectedSquare.name}]({selectedSquare.x}, {selectedSquare.y}) ISO: {selectedSquare.isolationZone}</h6>
-                    {selectedSquare.items.filter(item => (item.number >= 0 && item.number <= 7) || (item.number >= 14 && item.number <= 15) || (item.number >= 19 && item.number <= 21)).map(item => <div>{item.name}</div>)}
+        <section className="map-panel" aria-label="Overworld map">
+            <GraphicsControls sprites={sprites} onChange={setSprites} available={!!graphics} error={atlas.error} />
+            <p className="map-hint">Outlined tiles are locations. Select one to explore its side-view rooms.</p>
+            {selectedSquare && (
+                <div className="map-tooltip" role="status">
+                    <strong>{selectedSquare.name}</strong> ({selectedSquare.x}, {selectedSquare.y}) / Zone {selectedSquare.isolationZone}
+                    {selectedSquare.items.filter(item => (item.number >= 0 && item.number <= 7) ||
+                        (item.number >= 14 && item.number <= 15) || (item.number >= 19 && item.number <= 21))
+                        .map((item, i) => <div key={i}>{item.name}</div>)}
                 </div>
-                : null
-            }
-            {printSpriteMap()}
-        </div>
-    )
+            )}
+            <div className="map-scroll" tabIndex={0} aria-label="Scrollable overworld">
+                <div className={`map-container${showSprites ? " rom-tiles" : ""}`}>{mapBlocks}</div>
+            </div>
+        </section>
+    );
 }
