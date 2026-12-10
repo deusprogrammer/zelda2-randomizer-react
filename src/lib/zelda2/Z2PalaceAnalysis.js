@@ -7,6 +7,7 @@ import {
     applyPalaceLayout, buildPalaceItemModel, findRoomItemSlots, readPalaceLayout, shufflePalaceItems
 } from "./Z2PalaceItems";
 import { shufflePalaceRooms } from "./Z2PalaceRooms";
+import { readTraversalCache, restorePalaceResults, serializePalaceResults, writeTraversalCache } from "./Z2TraversalCache";
 
 // Background palace analysis shared by the palace page and the randomizer. One run per ROM
 // (keyed by its raw bytes) analyzes every palace room by room, yielding between slices of work.
@@ -18,7 +19,7 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 // Browsers clamp setTimeout to once per second in background tabs; message events are not throttled.
 let channel = null;
 const pending = [];
-const yieldThen = callback => {
+export const yieldThen = callback => {
     if (typeof MessageChannel === "undefined") {
         setTimeout(callback, 0);
         return;
@@ -119,7 +120,7 @@ const createRun = romData => {
         } while ((active || queue.length) && now() < sliceEnd);
         if (!active && !queue.length) {
             run.finished = true;
-            resolve(results);
+            writeTraversalCache(rawBytes, "palaces", serializePalaceResults(results)).then(() => resolve(results));
         } else {
             yieldThen(tick);
         }
@@ -129,7 +130,25 @@ const createRun = romData => {
             listeners.forEach(listener => listener(run));
         }
     };
-    yieldThen(tick);
+    readTraversalCache(rawBytes, "palaces").then(cached => {
+        if (cached) {
+            try {
+                const restored = restorePalaceResults(cached);
+                if (PALACES.every(palace => restored.has(palace.id))) {
+                    restored.forEach((result, id) => results.set(id, result));
+                    roomsDone = run.roomsTotal;
+                    run.finished = true;
+                    run.cached = true;
+                    resolve(results);
+                    listeners.forEach(listener => listener(run));
+                    return;
+                }
+            } catch (error) {
+                console.warn("Invalid cached palace traversal; extracting again:", error);
+            }
+        }
+        yieldThen(tick);
+    });
     return run;
 };
 
@@ -142,6 +161,8 @@ export const getPalaceAnalysis = rom => {
     if (!runs.has(rawBytes)) runs.set(rawBytes, createRun(rom instanceof Uint8Array ? parse(rom) : rom));
     return runs.get(rawBytes);
 };
+
+export const forgetPalaceAnalysis = bytes => runs.delete(bytes);
 
 const fallbackReason = (palace, result, meta) => {
     if (!meta) return "no location meta";

@@ -36,6 +36,46 @@ describe("Z2Traversal", () => {
         expect(requirement(analysis, "RIGHT", "LEFT")).toEqual([]);
     });
 
+    test("screen-centered and falling overworld entries are not mistaken for side entrances", () => {
+        const separated = wall(6);
+        const analysis = analyzeTraversalGrid(separated, { exits: EXITS, entries: [{ name: "CENTER", screen: 1 }] });
+        expect(requirement(analysis, "CENTER", "RIGHT")).toEqual([]);
+        expect(requirement(analysis, "CENTER", "LEFT")).toEqual(["FAIRY"]);
+        const highItem = room((col, row) => col === 24 && row === 1 ? "k" : null);
+        const falling = analyzeTraversalGrid(highItem, { exits: EXITS,
+            entries: [{ name: "FALL", screen: 1, fall: true }, { name: "CENTER", screen: 1 }] });
+        expect(requirement(falling, "FALL", "KEY")).toEqual([]);
+        expect(requirement(falling, "CENTER", "KEY")).toEqual(["FAIRY"]);
+        expect(() => analyzeTraversalGrid(room(), { entries: [{ name: "BAD", screen: 2 }] })).toThrow(/outside/);
+    });
+
+    test("pickup-origin probes do not confuse reaching an item with being able to return", () => {
+        const drop = room((col, row) => {
+            if (col < 12 && row >= 5) return "#";
+            if (col === 22 && row === 10) return "k";
+            return null;
+        });
+        const analysis = analyzeTraversalGrid(drop, { exits: EXITS, itemEntrances: true });
+        expect(requirement(analysis, "LEFT", "KEY")).toEqual([]);
+        expect(requirement(analysis, "KEY", "LEFT")).toEqual(["FAIRY"]);
+        expect(requirement(analysis, "KEY", "RIGHT")).toEqual([]);
+    });
+
+    test("fixed-screen analysis crops collision and pickup slot coordinates to the actual selected screen", () => {
+        const buffer = Array.from({ length: 64 * HEIGHT }, (_, key) =>
+            Math.floor(key / 64) >= 11 ? { name: "floor", solid: true } : null);
+        buffer[9 * 64 + 44] = { name: "KEY", collectable: true };
+        const level = { header: { widthOfLevelInScreens: 0 }, mapSetNumber: 0, exits: EXITS };
+        const analysis = analyzeSideViewRoom(level, buffer, null, { screen: 2,
+            entries: [{ name: "CENTER", screen: 0 }], itemSlots: [
+                { col: 44, row: 9, label: "RIGHT_SLOT" }, { col: 20, row: 9, label: "OTHER_SCREEN" }
+            ] });
+        expect(analysis.grid.width).toBe(16);
+        expect(analysis.items).toEqual(["RIGHT_SLOT"]);
+        expect(requirement(analysis, "CENTER", "RIGHT_SLOT")).toEqual([]);
+        expect(buffer[9 * 64 + 44].name).toBe("KEY");
+    });
+
     test("wall heights follow the ROM jump physics", () => {
         expect(requirement(analyzeTraversalGrid(wall(3), { exits: EXITS }), "LEFT", "RIGHT")).toEqual([]);
         expect(requirement(analyzeTraversalGrid(wall(4), { exits: EXITS }), "LEFT", "RIGHT")).toEqual(["JUMP | FAIRY"]);

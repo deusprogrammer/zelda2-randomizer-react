@@ -75,12 +75,16 @@ const unwrapTerrain = block => {
     return terrain;
 };
 
-export const buildTraversalGrid = (level, mapBuffer, graphics) => {
-    const width = 16 * (level.header.widthOfLevelInScreens + 1);
+export const buildTraversalGrid = (level, mapBuffer, graphics, screen = null) => {
+    if (screen !== null && (!Number.isInteger(screen) || screen < 0 || screen > 3)) {
+        throw new Error("Traversal screen must be between 0 and 3.");
+    }
+    const width = screen === null ? 16 * (level.header.widthOfLevelInScreens + 1) : 16;
     const collision = getSideViewCollision(graphics, level.mapSetNumber);
     const cells = [];
     for (let y = 0; y < SIDE_VIEW_HEIGHT; y++) {
-        for (let x = 0; x < width; x++) {
+        for (let col = 0; col < width; col++) {
+            const x = col + (screen === null ? 0 : screen * 16);
             const block = mapBuffer[y * SIDE_VIEW_WIDTH + x];
             const terrain = unwrapTerrain(block);
             const code = graphics ? getSideViewTileCode(graphics, level, terrain, x, y) : null;
@@ -363,7 +367,7 @@ const exploreLink = (world, seeds, room) => {
     const visited = new Set();
     const queue = [];
     const reached = new Set();
-    const cells = new Set();
+    const cells = new Set(seeds.cells || []);
     const hits = { side: new Set(), up: new Set(), down: new Set() };
     const { width, index, elevatorFloor } = world;
     const visit = key => {
@@ -458,6 +462,31 @@ const exploreFairy = (world, seeds, room, reached) => {
 const entrySeeds = (world, room, entrance) => {
     const { width, index } = world;
     const seeds = { standing: [], outcomes: [] };
+    const entry = room.entries.find(candidate => candidate.name === entrance);
+    if (entry) {
+        const col = entry.screen * 16 + 8;
+        const x = entry.screen * 256 + 0x70;
+        if (entry.fall) {
+            seeds.outcomes.push(simulateFall(world, x, 0x10, 0));
+        } else {
+            let row = 10;
+            while (row > 1 && [row, row - 1, row - 2].some(r => world.solidCell(col, r))) row--;
+            seeds.outcomes.push(simulateFall(world, x, (row + 1) * 16, 0));
+        }
+    }
+    if (room.itemEntrances.includes(entrance)) {
+        const cells = [...room.itemCells].filter(([, name]) => name === entrance).map(([key]) => key);
+        // Independent return probes start at fitting pickup-touch positions, not at a room edge.
+        seeds.cells = cells.filter(key => !world.solidCell(key % width, Math.floor(key / width)));
+        cells.forEach(key => {
+            const col = key % width, row = Math.floor(key / width);
+            [row + 1, row + 2].forEach(feet => {
+                if (world.bodyClear(col, feet)) {
+                    seeds.outcomes.push(simulateFall(world, standingX(col), feet * 16, 0));
+                }
+            });
+        });
+    }
     if (entrance === "LEFT" || entrance === "RIGHT") {
         const col = entrance === "LEFT" ? 0 : width - 1;
         // bank 7 $E032: start at Y=$AF and move up a tile while Link collides.
@@ -516,7 +545,13 @@ export const parseRequirements = requirements => {
 const sameSets = (a, b) => a.length === b.length &&
     a.every(set => b.some(other => other.length === set.length && other.every(literal => set.includes(literal))));
 
-export const analyzeTraversalGrid = (grid, { exits = {}, fallExits = [], fallArrivals = [] } = {}) => {
+export const analyzeTraversalGrid = (grid,
+    { exits = {}, fallExits = [], fallArrivals = [], entries = [], itemEntrances = false } = {}) => {
+    entries.forEach(entry => {
+        if (!entry.name || !Number.isInteger(entry.screen) || entry.screen < 0 || entry.screen * 16 + 8 >= grid.width) {
+            throw new Error(`Entry ${entry.name || "(unnamed)"} is outside the room.`);
+        }
+    });
     const elevator = findElevator(grid, exits);
     const edgeOpen = col => Array.from({ length: grid.height - 2 }, (_, row) => grid.cells[row * grid.width + col])
         .some(cell => !cell.solid);
@@ -542,8 +577,10 @@ export const analyzeTraversalGrid = (grid, { exits = {}, fallExits = [], fallArr
         itemNames.set(key, name);
         itemCells.set(key, name);
     });
+    const items = [...new Set(itemNames.values())];
     const room = {
         elevator, sideTargets, fallArrivals, fallEntrance,
+        entries, itemCells, itemEntrances: itemEntrances ? items : [],
         fallTargetForColumn: col => elevator?.cols.includes(col) ? null : fallNames.get(Math.floor(col / 16)) || null,
         itemsAt: key => itemCells.has(key) ? [itemCells.get(key)] : []
     };
@@ -551,11 +588,11 @@ export const analyzeTraversalGrid = (grid, { exits = {}, fallExits = [], fallArr
     if (elevator?.up) entrances.push("UP");
     if (elevator?.down) entrances.push("DOWN");
     if (fallEntrance) entrances.push(fallEntrance);
+    entrances.push(...entries.map(entry => entry.name), ...room.itemEntrances);
     const exitTargets = [...sideTargets];
     if (elevator?.up) exitTargets.push("UP");
     if (elevator?.down) exitTargets.push("DOWN");
     exitTargets.push(...new Set(fallNames.values()));
-    const items = [...new Set(itemNames.values())];
 
     const hasBreakable = grid.cells.some(cell => cell.breakable);
     const hasDoor = grid.cells.some(cell => cell.door);
@@ -693,12 +730,15 @@ export const labelItemSlots = (grid, slots) => {
 };
 
 export const analyzeSideViewRoom = (level, mapBuffer, graphics,
-    { fallArrivals = [], markers = [], presence = null, itemPresence = true, itemSlots = null } = {}) => {
-    let grid = applyScreenPresence(buildTraversalGrid(level, mapBuffer, graphics), presence, { items: itemPresence });
-    if (itemSlots) grid = labelItemSlots(grid, itemSlots);
-    grid = markTraversalTargets(grid, markers);
-    const fallExits = getSideViewFallExits(level, mapBuffer);
-    return { grid, ...analyzeTraversalGrid(grid, { exits: level.exits, fallExits, fallArrivals }) };
+    { fallArrivals = [], markers = [], presence = null, itemPresence = true, itemSlots = null,
+        entries = [], itemEntrances = false, screen = null } = {}) => {
+    const origin = screen === null ? 0 : screen * 16;
+    let grid = applyScreenPresence(buildTraversalGrid(level, mapBuffer, graphics, screen),
+        screen === null || !presence ? presence : [presence[screen]], { items: itemPresence });
+    if (itemSlots) grid = labelItemSlots(grid, itemSlots.map(slot => ({ ...slot, col: slot.col - origin })));
+    grid = markTraversalTargets(grid, markers.map(marker => ({ ...marker, col: marker.col - origin })));
+    const fallExits = screen === null ? getSideViewFallExits(level, mapBuffer) : [];
+    return { grid, ...analyzeTraversalGrid(grid, { exits: level.exits, fallExits, fallArrivals, entries, itemEntrances }) };
 };
 
 export const compareWithRoomMeta = (analysis, metaRoom) => {

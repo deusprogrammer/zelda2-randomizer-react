@@ -789,6 +789,9 @@ const Home = () => {
               <Link to={`${process.env.PUBLIC_URL}/palaces`}>
                 <button>Palace Traversal</button>
               </Link>
+              <Link to={`${process.env.PUBLIC_URL}/locations`}>
+                <button>Location Traversal</button>
+              </Link>
               <Link to={`${process.env.PUBLIC_URL}/terrain`}>
                 <button>Terrain Generator Test</button>
               </Link>

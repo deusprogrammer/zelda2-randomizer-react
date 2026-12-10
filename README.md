@@ -189,6 +189,46 @@ ANDed, `|` means or, `&` means and, and `[]` means nothing is needed.
 The analysis is read-only and does not affect ROM generation yet. In palace rooms the panel also applies the
 ROM's starting door/item state and marks the crystal statue and boss key, the same way the palace analysis does.
 
+## Vanilla location traversal validation
+
+The ADMIN **Location Traversal** tool (`/locations/:locationId`) extends the room
+analysis to non-palace locations. Load an original US ROM, choose a location, or
+click **Analyze all locations** to compare all 130 non-palace entries. This is
+read-only: it does not replace generation requirements or change ROM bytes.
+
+- Multi-room caves retain directional paths and distinct, ROM-routed overworld
+  returns. Jump Cave and Fairy Cave have different forward/reverse requirements.
+- Entry decoding respects native position codes, falling entrances, both entry
+  directions for forced encounters, and the selected viewport in fixed-screen
+  rooms. A fixed-screen reward can live on screen 1 or 2, not just screen 0.
+- Pickups are matched to their exact ROM byte offsets, including pickups in later
+  rooms of Medicine Cave and Hammer Cave. Independent pickup-origin return
+  probes are shown separately; they are not proofs that every pickup state can
+  escape, and cannot supply shortcuts to the forward graph.
+- Physical requirements and scripted metadata remain separate. **Fairy can cross
+  Saria's water in both directions.** The current static model does not reproduce
+  every metadata alternative, including Saria's `JUMP` route and Bagu's scripted
+  permission. These appear as partial comparisons, not automatic metadata fixes.
+- NPC rewards, town-door/script access, reveals, container checks, unresolved
+  arrivals and key-supply semantics remain explicit limitations. Incomplete
+  graphs are not reported as proven unreachable routes. Continent transports
+  and extended/randomized ROMs are explicitly outside this vanilla comparison.
+
+[`Z2LocationAnalysis.js`](src/lib/zelda2/Z2LocationAnalysis.js) caches analysis
+on demand per ROM and yields between rooms. It reuses the room graph builder
+without changing the palace solver or starting work during normal generation.
+Synthetic tests cover graph direction, entry contexts, exact pickup identity,
+scripted alternatives and read-only behavior. With `Z2_TEST_ROM` set, tests also
+analyze every vanilla non-palace entry and verify unchanged ROM bytes and metadata.
+
+Palace traversal (including graphs needed for key/room shuffling) and analyzed
+location reports persist in `localStorage` under `traversal[ROM_HASH]`, where
+`ROM_HASH` is the SHA-256 of the entire selected file. Reopening the same ROM
+reuses the versioned cache; no ROM bytes or graphics are stored in it.
+**Re-extract traversal requirements**, visible only in ADMIN mode on either
+traversal page, clears that ROM's cache and rebuilds both analyses. Storage
+errors are logged and normal extraction remains available without persistence.
+
 ## Palace traversal analysis
 
 `/palaces/:palaceId` (also linked from the Debugging Tools and from every palace room page) treats each palace

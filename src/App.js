@@ -4,6 +4,7 @@ import {ToastContainer} from 'react-toastify';
 import Home from './routes/Home';
 import Map from './routes/Map';
 import Palaces from './routes/Palaces';
+import Locations from './routes/Locations';
 
 import './App.css';
 import 'react-toastify/dist/ReactToastify.css';
@@ -29,6 +30,8 @@ const App = () => {
                     <Route path={`${process.env.PUBLIC_URL}/maps/:locationKey`} element={<Map />} />
                     <Route path={`${process.env.PUBLIC_URL}/palaces`} element={<Palaces />} />
                     <Route path={`${process.env.PUBLIC_URL}/palaces/:palaceId`} element={<Palaces />} />
+                    <Route path={`${process.env.PUBLIC_URL}/locations`} element={<Locations />} />
+                    <Route path={`${process.env.PUBLIC_URL}/locations/:locationId`} element={<Locations />} />
                     <Route path={`${process.env.PUBLIC_URL}/terrain`} element={<TerrainGeneratorTest />} />
                     <Route path={`${process.env.PUBLIC_URL}/cdl`} element={<CDLViewer />} />
                     <Route path={`${process.env.PUBLIC_URL}/hex`} element={<HexViewer />} />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAtom } from "jotai";
 import { Link, useParams } from "react-router-dom";
 import { romAtom } from "../atoms/rom.atom";
@@ -6,6 +6,7 @@ import { formatRequirementSets } from "../lib/zelda2/Z2Traversal";
 import { PALACE_ASSUMPTIONS, PALACES, toLocationRequirements } from "../lib/zelda2/Z2PalaceGraph";
 import { getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnalysis";
 import locations from "../lib/zelda2/templates/z2-location.meta";
+import ReextractTraversal from "../components/ReextractTraversal";
 
 const BASE = process.env.PUBLIC_URL;
 
@@ -100,7 +101,7 @@ export default function Palaces() {
     const [, setTick] = useState(0);
 
     // The analysis is shared with the randomizer and keeps running when this page is left.
-    const run = useMemo(() => romData ? getPalaceAnalysis(romData) : null, [romData]);
+    const run = romData ? getPalaceAnalysis(romData) : null;
     useEffect(() => {
         if (!run) return undefined;
         if (palace) run.prioritize(palace.id);
@@ -118,6 +119,7 @@ export default function Palaces() {
     return (
         <section className="map-panel palace-page" aria-label="Palace traversal">
             <h2>Palace traversal</h2>
+            <ReextractTraversal romData={romData} onComplete={() => setTick(value => value + 1)} />
             <p className="map-hint">Each palace is reduced to what is needed to reach its item and complete it, from the room
                 traversal analysis and the room exits. Requirements use the overworld syntax: <code>|</code> means or,
                 {" "}<code>&amp;</code> means and.</p>

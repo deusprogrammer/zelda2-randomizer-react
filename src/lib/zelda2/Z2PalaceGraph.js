@@ -90,7 +90,7 @@ export const analyzePalaceRoom = (levels, mapNumber, renderLevel, graphics, rawB
         presence: readScreenPresence(rawBytes, level.mapSetNumber, mapNumber), itemPresence: !itemSlots, itemSlots });
 };
 
-const exitDestination = (analysis, level, target, destinations) => {
+const exitDestination = (analysis, level, target, destinations, outsideNode, screenEntries) => {
     const fall = analysis.fallExits.find(exit => exit.name === target);
     let exit;
     let arrive;
@@ -99,13 +99,15 @@ const exitDestination = (analysis, level, target, destinations) => {
         arrive = dest => dest?.fallEntrance;
     } else if (target === "LEFT" || target === "RIGHT") {
         exit = level.exits[`${target.toLowerCase()}Exit`];
-        arrive = () => target === "LEFT" ? "RIGHT" : "LEFT";
+        arrive = () => screenEntries
+            ? exit.xCoord === 0 ? "LEFT" : exit.xCoord === 3 ? "RIGHT" : `SCREEN@${exit.xCoord}`
+            : target === "LEFT" ? "RIGHT" : "LEFT";
     } else if (target === "UP" || target === "DOWN") {
         exit = level.exits[`${target.toLowerCase()}Exit`];
         arrive = () => target === "UP" ? "DOWN" : "UP";
     }
     if (!exitPresent(exit)) return null;
-    if (exit.mapNumber === 63) return { node: OUTSIDE, mapNumber: 63 };
+    if (exit.mapNumber === 63) return { node: outsideNode(exit, level.mapNumber, target), mapNumber: 63 };
     const dest = destinations.get(exit.mapNumber);
     const node = arrive(dest);
     return { node: node ? `${exit.mapNumber}:${node}` : null, mapNumber: exit.mapNumber,
@@ -114,7 +116,7 @@ const exitDestination = (analysis, level, target, destinations) => {
 
 // analyses: Map(mapNumber -> room analysis). Builds a node graph whose intra-room edges carry
 // requirement sets and whose room-to-room edges are free.
-export const buildPalaceGraph = (palace, levels, analyses) => {
+export const buildRoomGraph = (levels, analyses, { outsideNode = () => OUTSIDE, screenEntries = false } = {}) => {
     const edges = [];
     const warnings = [];
     const items = [];
@@ -125,9 +127,9 @@ export const buildPalaceGraph = (palace, levels, analyses) => {
             edges.push({ from: `${mapNumber}:${from}`, to: `${mapNumber}:${to}`, sets, room: mapNumber }));
         if (analysis.grid.cells.some(cell => cell.door)) doors.push(mapNumber);
         analysis.exits.forEach(target => {
-            const destination = exitDestination(analysis, level, target, analyses);
+            const destination = exitDestination(analysis, level, target, analyses, outsideNode, screenEntries);
             if (!destination) return;
-            if (destination.node === OUTSIDE || destination.valid) {
+            if (destination.mapNumber === 63 || destination.valid) {
                 edges.push({ from: `${mapNumber}:${target}`, to: destination.node, sets: [[]], room: null });
             } else {
                 warnings.push(`${mapNumber}:${target} leads to room ${destination.mapNumber}, ` +
@@ -136,15 +138,20 @@ export const buildPalaceGraph = (palace, levels, analyses) => {
         });
         analysis.items.forEach(item => items.push({ node: `${mapNumber}:${item}`, mapNumber, name: item, kind: itemKind(item) }));
     });
+    const literals = TRAVERSAL_LITERALS.filter(literal => literal !== "KEY" &&
+        edges.some(edge => edge.sets.some(set => set.includes(literal))));
+    if (edges.some(edge => edge.sets.some(set => set.includes("KEY")))) literals.push("MAGIC_KEY");
+    return { edges, items, doors, literals, warnings };
+};
+
+export const buildPalaceGraph = (palace, levels, analyses) => {
+    const graph = buildRoomGraph(levels, analyses);
     const entranceLevel = levels[palace.entrance];
     const entranceAnalysis = analyses.get(palace.entrance);
     const side = ["LEFT", "RIGHT"].find(name => entranceLevel?.exits?.[`${name.toLowerCase()}Exit`]?.mapNumber === 63 &&
         entranceAnalysis?.entrances.includes(name));
-    if (!side) warnings.push(`Entrance room ${palace.entrance} has no open side leading to the overworld.`);
-    const literals = TRAVERSAL_LITERALS.filter(literal => literal !== "KEY" &&
-        edges.some(edge => edge.sets.some(set => set.includes(literal))));
-    if (edges.some(edge => edge.sets.some(set => set.includes("KEY")))) literals.push("MAGIC_KEY");
-    return { palace, start: side ? `${palace.entrance}:${side}` : null, edges, items, doors, literals, warnings };
+    if (!side) graph.warnings.push(`Entrance room ${palace.entrance} has no open side leading to the overworld.`);
+    return { ...graph, palace, start: side ? `${palace.entrance}:${side}` : null };
 };
 
 const validSubsets = literals => {

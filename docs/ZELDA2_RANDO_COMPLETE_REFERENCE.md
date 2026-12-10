@@ -2,6 +2,32 @@
 
 This document is the comprehensive technical reference for the Zelda 2 Randomizer. It captures ROM memory layout, game data structures, the randomization algorithm, terrain generation system, and all reverse-engineered knowledge embedded in this codebase. Much of this information is difficult or impossible to find elsewhere.
 
+**Updated: December 10, 2026.** This reference describes the current web randomizer,
+including ROM-derived palace logic, key and room shuffling, organic overworlds,
+generated Death Mountain and Maze Island, town spell shuffling, and shuffled
+continent connections. Examples of vanilla locations and routes below describe
+the original ROM, not constraints on a randomized seed.
+
+### Current behavior at a glance
+
+| Area | Current behavior |
+|------|------------------|
+| ROM mode | Adventure randomization or compact enemy/transport test hubs |
+| Overworld | Vanilla terrain, six organic styles, or two legacy styles |
+| Special continents | Death Mountain and Maze Island are generated whenever the overworld is randomized, including with legacy styles |
+| Palace logic | Always derived from the supplied ROM in the web UI, with explicit per-palace fallbacks |
+| Palace keys | Independently selectable with vanilla rooms; always shuffled when rooms are shuffled |
+| Palace rooms | Optional, experimental rewiring within compatible room pools |
+| Town spells | Optional permutation; town prerequisites remain attached to towns |
+| Continent connections | Optional connected, reciprocal topology using the raft, bridge and two caves |
+| Starting inventory | Configurable levels, containers, equipment, spells and sword techniques |
+| Shared settings | `SEED#FLAGS`, version 2 hex flags; version 1 remains readable |
+| Diagnostics | ADMIN overworld previews, per-room traversal, palace analysis, full palace maps and read-only vanilla location comparisons |
+
+The room/palace solvers are bounded models of traversal and key use, not full NES
+emulation. A solver-approved seed still needs gameplay testing for combat,
+animation, timing and engine behaviors outside those models.
+
 ---
 
 ## Table of Contents
@@ -34,6 +60,13 @@ This document is the comprehensive technical reference for the Zelda 2 Randomize
 26. [ROM Object Types Reference](#26-rom-object-types-reference)
 27. [Known Bugs & Limitations](#27-known-bugs--limitations)
 28. [Code Analysis Notes](#28-code-analysis-notes)
+29. [Room Traversal and Requirement Derivation](#29-room-traversal-and-requirement-derivation)
+30. [Palace Graphs and Key-Order Safety](#30-palace-graphs-and-key-order-safety)
+31. [Palace Key and Room Randomization](#31-palace-key-and-room-randomization)
+32. [Spells, Starting Inventory and Shared Flags](#32-spells-starting-inventory-and-shared-flags)
+33. [Shuffled Continent Connections and Test Hubs](#33-shuffled-continent-connections-and-test-hubs)
+34. [Validation and Regression Tests](#34-validation-and-regression-tests)
+35. [Vanilla Non-Palace Location Validation](#35-vanilla-non-palace-location-validation)
 
 ---
 
@@ -218,7 +251,7 @@ The game world is divided into **4 continents** (also called overworlds), each s
 |-------|--------------|---------------|-------------|
 | 0 | West Hyrule | 0 | Starting continent; North Castle, Palaces 1–3 |
 | 1 | Death Mountain | 1 | The mountain range between West and East Hyrule; connects via caves |
-| 2 | East Hyrule | 2 | Eastern continent; Palaces 4–6, Grand Palace |
+| 2 | East Hyrule | 2 | Eastern continent; Palaces 5–6 and Great Palace; connects to Palace 4 on Maze Island |
 | 3 | Maze Island | 3 | Small island off east coast; Palace 4, child quest |
 
 ### Map Set Values (`mapSet`)
@@ -228,13 +261,21 @@ The game world is divided into **4 continents** (also called overworlds), each s
 | `0x0` | World (overworld map — no named interior) |
 | `0x1` | West Hyrule towns |
 | `0x2` | East Hyrule towns |
-| `0x3` | Palace set 1 (Palaces 1–3) |
-| `0x4` | Palace set 2 (Palaces 4–6) |
+| `0x3` | Palace set 1 (Palaces 1, 2 and 5) |
+| `0x4` | Palace set 2 (Palaces 3, 4 and 6) |
 | `0x5` | Grand Palace |
+
+These are **location-record** `mapSet` values. Parsed side-view arrays use
+different indices: town rooms are set 4, palace pools are sets 5 (P1/P2/P5),
+6 (P3/P4/P6), and 7 (Great Palace); sets 0–3 are overworld encounter rooms.
+Do not use the location bit-field values as indices into `sideViewMaps`.
 
 ### Cross-Continent Travel
 
-Movement between continents uses **pass-through tiles** and **dock/bridge pairs**. The game detects a passthrough bit (`0x40` in the 4th location byte, at relative offset `0xBD`) and applies the transition.
+Movement between continents uses external location records and matching endpoints.
+The `passThrough` bit below controls additional arrival behavior; it is not the
+same as the `external` bit that selects external-world routing. Shuffled
+continent endpoints set `external = 1`, `mapSet = 0`, and `passThrough = 0`.
 
 **Passthrough detection (from disassembly at `07:CCDA`):**
 ```asm
@@ -481,9 +522,13 @@ Death Mountain is the mountain range connecting West and East Hyrule. Its locati
 | `DEATH_MOUNTAIN_MAP_RANDO_OFFSET` | `0x7A00` | Randomized sprite map start |
 | `DEATH_MOUNTAIN_MAP_LENGTH` | `0x6942 - 0x665C = 0x2E6` | Size of vanilla map |
 
-### Maze Island (DM Bank) Location Offsets
+### Maze Island Secondary-Table Location Offsets
 
-These are stored in a parallel structure in the same bank as Death Mountain, but at different base offsets (starting `0xA10C` instead of `0x610C`).
+Maze Island uses the corresponding secondary location-table layout in the
+**eastern bank**, not the same PRG bank as Death Mountain. Its table begins at
+file offset `0xA10C`, compared with Death Mountain's `0x610C`. Some mapping keys
+are shared aliases for equivalent table positions; their presence in the
+mapping object does not mean each record is an active location on both maps.
 
 | Location Key | DM Offset | Maze Island Offset |
 |-------------|-----------|-------------------|
@@ -671,8 +716,7 @@ sizeOfEnemy: 11111111  — Number of bytes in this enemy list
 ```
 Byte 0:
   Bits 3–0: xLower    — Lower 4 bits of X coordinate (in tiles)
-  Bits 7–4: y         — Y coordinate (row offset)
-              Y=0 maps to row 1; otherwise Y maps to row 2+Y
+  Bits 7–4: y         — Spawn-state bit plus a 3-bit height-table index
 
 Byte 1:
   Bits 7–6: xUpper    — Upper 2 bits of X coordinate
@@ -681,9 +725,29 @@ Byte 1:
 
 **Full X coordinate** = `(xUpper << 4) | xLower`
 
+Enemy Y is not a uniform row coordinate. The runtime lookup at bank 7 CPU
+`$D5FB` (`ENEMY_SPAWN_Y`) maps the low three bits to pixel height; the high
+spawn-state bit is preserved during randomization.
+
 Enemy pointer tables:
 - `ENEMY_POINTER_OFFSET1 = 0x85A1` (per-bank)
 - `ENEMY_POINTER_OFFSET2 = 0xA07E` (per-bank)
+
+### Current enemy randomization
+
+[`Z2Enemies.js`](../src/lib/zelda2/Z2Enemies.js) validates enemy pointers against
+the `$7000–$73FF` enemy RAM buffer. Overworld encounter rooms have a weak list
+at the room pointer and a strong list immediately afterward (`pointer + size`).
+Both lists are parsed/randomized. Shared records are written once so overlapping
+lists agree. The unused pointer for parsed set 2, room 21 is reported and skipped
+instead of reading unrelated ROM bytes as enemies.
+
+Candidates preserve spawn state and placement class. Terrain validation in
+[`Z2EnemyTerrain.js`](../src/lib/zelda2/Z2EnemyTerrain.js) checks every room
+sharing a record: replacements must fit the rendered collision grid at a valid
+spawn height. Protected objects, towns, bosses and known unsafe enemy IDs are
+not shuffled arbitrarily. This prevents known invalid placements but does not
+simulate an enemy's entire movement or combat behavior.
 
 ---
 
@@ -1028,12 +1092,20 @@ The vanilla Zelda 2 ROM's overworld maps are stored in a limited ROM area. The r
 
 ### Expanded Storage Addresses
 
-| Continent | Rando Map RAM/ROM Target | Pointer Table Byte |
+| Continent | Compressed map file offset | CPU pointer bytes (low, high) |
 |-----------|------------------------|--------------------|
-| West Hyrule | `0x7480` | `0xB4 0x70` |
+| West Hyrule | `0x7480` | `0x70 0xB4` |
 | Death Mountain | `0x7A00` | `0xF0 0xB9` |
 | East Hyrule | `0xB480` | `0x70 0xB4` |
 | Maze Island | `0xBA00` | `0xF0 0xB9` |
+
+The file offsets are not RAM addresses. All four compressed maps are copied into
+CPU RAM `$7A00` using the destination's selected PRG bank. The loader at file
+offset `0x1CDD6` selects the pointer pair with `(region & 1) << 1`:
+West/East use the primary map pointer, Death Mountain/Maze use the secondary.
+The old three-entry lookup at CPU `$CD27` cannot safely be indexed with region 3;
+doing so read a bogus Maze Island pointer and produced bands of unrelated tiles.
+The native-copy regression test now checks all `0x580` bytes for every continent.
 
 ### Map Compression Format
 
@@ -1049,7 +1121,37 @@ compressMap(mapBlocks, continent, graphData)
 
 ## 22. Randomization Algorithm
 
-The randomizer uses a **graph-based, forward-only, one-pass algorithm** that guarantees every generated seed is completable. It never backtracks — instead, it carefully orders item placement to ensure logical accessibility.
+The location/item randomizer uses a **graph-based, forward-placement algorithm**.
+It places remedies in reachable locations rather than shuffling blindly and
+hoping they are accessible. This is not an unconditional guarantee: terrain,
+spell orders or placement constraints can exhaust a generation attempt.
+The web orchestrator retries bounded attempts and runs a separate progression
+simulation. Palace layout searches also retry candidates; they are not part of
+the older "one-pass" characterization.
+
+### Current web generation pipeline
+
+1. Retain the clean input ROM; start or reuse its background palace analysis.
+2. Derive palace requirements, optionally after shuffling keys and rooms
+   (Sections 29–31). These requirements describe the layout that will be written.
+3. For each world attempt, derive a terrain seed and optional spell order.
+   If connections are shuffled, rewrite connector metadata and the spatial
+   template's endpoint inventory before generating the maps.
+4. Generate the terrain/template or use vanilla maps. For legacy styles,
+   generate West/East with `TerrainGenerator` and special continents with
+   `generateSpecialAreas`.
+5. Run the existing node, cave, town and progression-item placement logic with
+   derived palace requirements and the selected starting inventory.
+6. For shuffled connections, require successful progression simulation inside
+   the retry loop, then decorate the chosen transport landings.
+7. Paint cosmetic location terrain, optionally randomize enemies, and patch a
+   fresh ROM copy: locations, palace layout, connector records, maps, enemies,
+   spells and starting loadout.
+8. Reparse for previews and display the progression result. A failed
+   completability check is not proof of a playable seed and is shown as such.
+
+`src/routes/Home.jsx` coordinates this pipeline. The six phases below describe
+the underlying placement model, not the complete modern orchestration.
 
 ### Overview: The 6 Phases (RP1–RP6)
 
@@ -1064,7 +1166,8 @@ RP6: Remaining Content Placement
 
 ### Phase 1 (RP1): Terrain Generation
 
-- Either use the **vanilla** terrain (pre-defined maps) or generate **random** terrain using the cellular automata system (see Section 23)
+- Either use **vanilla** terrain or generate terrain with the organic system
+  (legacy cellular/island styles remain available; see Section 23).
 - Output: a 2D grid of terrain type values for each of the 4 continents
 
 ### Phase 2 (RP2): Template Generation
@@ -1170,7 +1273,11 @@ chooseRandomNode = (nodes) => {
 };
 ```
 
-The same seed always produces the same game. `Math.random()` is **never** used — only the seeded PRNG.
+With the same clean ROM, effective flags and randomizer implementation, the same
+seed reproduces the same result. Generation uses seeded streams; changing flags
+or the implementation can change the ROM. `Math.random()` is used to choose a
+new seed and to pick Full randomization/Chaos preset settings, not to make
+unrecorded decisions inside seeded generation. Share the flags as well as the seed.
 
 ### Error Conditions
 
@@ -1180,13 +1287,144 @@ Error: "Unable to place all nodes"
 Error: "All palaces aren't completeable"
 ```
 
-Consumers should retry with a different seed.
+Home retries with terrain seed
+`(seed + attempt * 0x9E3779B1) >>> 0`: up to five attempts for ordinary generated
+worlds, or ten when spell orders or continent connections are shuffled.
+Spell shuffle also uses the attempt index. Shuffled-connection progression
+failures participate in these retries. Exhaustion is reported as an error;
+changing the seed/options is then appropriate.
 
 ---
 
 ## 23. Terrain Generation System
 
-The `TerrainGenerator` class creates random overworld maps using **layered cellular automata**. This is only used for the "random overworld" mode; vanilla mode uses the pre-defined maps.
+The default generated-map implementation is
+[`OverworldGenerator.js`](../src/lib/rando/OverworldGenerator.js).
+It creates terrain and a matching spatial graph together. The old
+[`TerrainGenerator.js`](../src/lib/rando/TerrainGenerator.js) remains available
+as **Legacy Cellular** and **Legacy Islands** for West/East Hyrule.
+Vanilla overworld mode keeps the predefined maps.
+
+### Map size and generation choices
+
+Generated organic maps are 64 columns by 75 rows. Array row 0 is overworld Y=30,
+so a node at `(x,y)` occupies `(y - 30) * 64 + x`. Each continent has a maximum
+compressed storage budget of `0x580` bytes/runs (1,408).
+
+| World style | Main shaping behavior |
+|-------------|-----------------------|
+| Continent | A large, irregular landmass |
+| Islands | Several separated landmasses |
+| Canyon | Valleys and mountain walls |
+| Lakes | More inland water and crossings |
+| Mountainous | Dense hills and mountain ranges |
+| Caldera | A ring-shaped landmass around an interior basin |
+
+Climate is independent of style: **Classic**, **Lush / Wetlands**, **Arid**,
+**Highlands**, **Swampland**, or **Chaos**. It controls terrain weights, water
+and mountain density, patch counts and beaches. Chaos includes lava biomes.
+Climate is hidden for legacy styles; their special continents use Classic.
+
+### Organic main-continent pipeline
+
+`generateOverworld` builds West and East with `generateContinentMap`:
+
+1. **Shape land.** Seeded, multi-octave value noise and domain-warped outlines
+   produce irregular coasts. Apply the chosen style's islands, lakes, hills or
+   basin features; remove small unusable land fragments.
+2. **Partition regions.** Choose spatial regions and their adjacency. Select
+   open boundaries, rivers, ridges and crossings within the continent's cave
+   connection budget.
+3. **Draw gates.** Bridges are walkable. Shallows need `BOOTS`; boulders need
+   `HAMMER`. Hard separations remain for the existing passage-cave linker.
+4. **Paint biomes.** A warped Voronoi field supplies broad biome regions,
+   with smaller patches and coastal beaches. Ridged mountain ranges contribute
+   to non-Canyon styles. Cosmetic smoothing removes isolated specks and reduces
+   RLE cost without changing which movement blockers exist.
+5. **Measure actual connectivity.** Flood-fill the finished walkable tiles;
+   derive item-gated links from touching shallows/boulder clusters. Do not assume
+   that the intended geometric partition survived rasterization.
+6. **Repair excess fragmentation.** Remove tiny areas and, where possible,
+   carve short crossings until there are enough cave pairs to connect the map.
+   Main-continent hard-group limits are six in West and five in East.
+7. **Place nodes.** Supply the exact number of sites required by the source
+   template, with space for caves, coast sites and multiple locations per
+   usable group. Add short roads where the storage budget permits.
+8. **Build the template.** Translate measured areas into node connections and
+   boolean gate requirements, then let `Z2Randomizer` assign game locations and
+   progression items to those sites.
+
+The template's location inventory comes from `sourceTemplate`, normally the
+vanilla template. Shuffled continent connections change that inventory first,
+so generated continents allocate sites for their actual endpoints, not just
+their vanilla endpoints.
+
+### Areas, hard groups and flood fill
+
+`deriveConnectivity` distinguishes two levels:
+
+- An **area** is reachable on ordinary walkable terrain without gate items.
+- A **group** combines areas joined through item-gated terrain. A shallow-water
+  cluster adds `BOOTS`; a boulder cluster adds `HAMMER`; a mixed cluster requires
+  both. Union-find groups these areas for the cave-linking budget.
+
+Path alternatives are reduced to requirement sets, so an edge can describe
+`BOOTS | HAMMER` or `BOOTS & HAMMER`, not merely a boolean "connected".
+Passage caves then join hard groups that terrain alone cannot join.
+Flood fill remains central: it validates tile-level connectivity and supplies
+the graph used by progression logic.
+
+### RLE budget and post-placement decoration
+
+Runs contain at most 16 identical tiles and never cross a row boundary.
+Before accepting a generated map, the generator reserves two possible extra
+runs per location plus a margin of 24 runs. It can remove optional roads if
+needed. Each main continent gets up to 12 internal generation candidates;
+special continents have their own bounded generation loop.
+
+After location placement, `decorateLocationTerrain` paints small patches around
+forest, swamp, desert, cemetery and lava locations in West/East. It only
+exchanges walkable cosmetic terrain, preserving connectivity; a decoration
+that would exceed the map budget is not used. Location tiles are painted when
+writing the ROM. Shuffled docks/bridges separately get a validated adjacent
+water landing without creating a new walkable route between isolated zones.
+
+### Generated Death Mountain
+
+`generateSpecialAreas` uses a separate stream seeded with
+`(seed ^ 0x0D3A2E) >>> 0`. Its random draws do not perturb West/East generation.
+The web UI always calls special-area generation for randomized overworlds;
+the lower-level organic API retains `specialAreas: false` for diagnostics.
+
+Death Mountain is a noisy mountain mass surrounded by sea. For the default
+template, it preserves the vanilla inventory of 40 nodes across 17 zones.
+The generator reserves zone seeds, carves winding valleys, and keeps at least
+two mountain tiles between their floors. Climate selects valley-floor terrain.
+Cave sites are wall tiles with exactly one walkable neighbor, spread apart so
+entrances remain distinct. The resulting isolated valleys are connected by the
+randomizer's cave pairing, not by an accidental walkable gap.
+
+Zone capacities are derived from the source template. When connector inventory
+changes, the generator adapts rather than hard-coding the vanilla total.
+
+### Generated Maze Island
+
+Maze Island uses a recursive-backtracker road maze with extra openings
+("braiding"), surrounded by a noisy mountain border. Locations favor dead ends
+and are spread away from the coastal entrance. With vanilla connections, the
+bridge occupies the outermost land tile and extends toward the sea from a
+seed-selected side. The default inventory is 11 nodes.
+
+With shuffled connections, the template can request different transport types.
+The generic connector-site pass supplies appropriate adjacent-water landings
+for active bridge/raft endpoints. Maze Island may have an onward exit as well
+as an arrival exit; that is supported by the routing and corrected map loader.
+
+### Legacy cellular automata
+
+The following details describe the retained legacy generator, not the organic
+default. In the web UI it supplies West/East only; the same new special-area
+generator supplies Death Mountain and Maze Island alongside it.
 
 ### Terrain Type Constants (for cellular automata)
 
@@ -1415,20 +1653,43 @@ Object Set 1:
 
 ### Current Bugs
 
-1. **Double items**: Some seeds place two items in locations that only support one (e.g., seed `2524424194`)
-2. **Item overflow**: Some nodes are assigned more items than the location metadata allows
-3. **Enemy randomization**: Strong encounter lists (stored right after each overworld room's weak list) are now randomized too
+Generation can still exhaust its placement attempts. This should produce an
+explicit error, not be treated as a valid completed seed. Earlier notes about
+double items and capacity overflow are historical reports, not a verified list
+of current reproductions; re-test them against the current flags and clean ROM
+before diagnosing a new failure as the same bug.
+
+The Maze Island corruption encountered during continent-connection testing was
+fixed in the expanded-map loader (Section 21). Strong encounter enemy lists
+are now parsed and randomized along with weak lists.
+
+### Implemented but bounded
+
+- Palace keys/minor items and room exits can be shuffled. Rooms do not get new
+  procedural interior geometry, and room shuffling is experimental.
+- Town spell assignments can be shuffled; town quest/container requirements stay
+  with their towns.
+- Enemy replacement is limited to verified compatible records and terrain
+  placements. Protected actors, bosses and unsafe IDs are not arbitrary candidates.
+- Traversal does not simulate combat, damage boosts, magic consumption or every
+  possible frame-perfect movement. Palace completion goals are reachability
+  markers, not simulated boss victories.
+- Native transition tests execute selected instructions, not a complete NES.
+  Animation, bank-specific graphics and room-number-specific engine behavior
+  still require emulator testing.
 
 ### Not Yet Implemented
 
-- Palace layout randomization (rooms/rooms are fixed vanilla layouts)
-- Spell placement randomization (which towns teach which spells)
-- Full enemy randomization (partial implementation exists)
+- Fully generated side-view room geometry
+- Combat-aware and resource-accurate palace traversal
 
 ### ROM Compatibility
 
-- Only works with the specific Zelda 2 NES ROM version the codebase was developed against
-- The extended map hack requires specific offsets that may not match other ROM versions or ROM hacks
+- The supported layout is the US MMC1 ROM with 128 KB PRG, 128 KB CHR and no trainer.
+  Compatible NES 2.0 headers and this randomizer's expanded maps can be parsed.
+- Arbitrary regional ROMs/hacks are not supported. Guarded patches check expected
+  routine bytes and reject mismatches; generate from the original clean ROM,
+  not from a previously randomized download.
 
 ### Generation Failure Cases
 
@@ -1484,16 +1745,673 @@ This directly mirrors the ROM layout described in Section 6, loaded into RAM at 
 
 ### Map Number Behavior
 
-> "The map number doesn't matter if the mapset is 0 (world)"
-
-When `mapSet = 0x0`, the game treats the location as an overworld tile (no interior room). The `mapNumber` field is ignored. Only non-zero `mapSet` values cause the game to load an interior level.
+A `mapSet = 0` external connector transitions between overworlds rather than
+opening an ordinary side-view interior. Do not assume its `mapNumber` field is
+universally irrelevant: shuffled endpoint records deliberately store their
+reserved slot there, and connector parsing uses that signature.
 
 ### Index-Based Continent Destinations
 
 > "The index in the list of locations is what determines where the destination in the new continent is. In order to change where the element dumps you, you would need to either swap locations or move the x, y of the destination you want."
 
-Cross-continent travel (raft/bridge) uses the location *index* to find the corresponding destination entry on the other continent. The destination's `(x, y)` fields determine where Link appears. The randomizer accounts for this by writing corrected coordinates to the continent exit mapping addresses (Section 17) whenever a dock or bridge is moved.
+Cross-continent travel uses the location *index* to find the corresponding
+destination record. The destination's `(x, y)` determines the landing position.
+Vanilla-connection mode also updates the original raft/bridge coordinate
+constants (Section 17). Shuffled mode instead writes reciprocal reserved slots
+and patches region/bank selection as described in Section 33.
 
 ---
 
-*This document was generated from the source code of the Zelda 2 Randomizer React project. All memory addresses, offsets, and data structures were extracted from reverse-engineering work embedded in the codebase.*
+## 29. Room Traversal and Requirement Derivation
+
+Source: [`Z2Traversal.js`](../src/lib/zelda2/Z2Traversal.js).
+The room viewer's **Traversal** panel and the palace solver use the same
+analysis. It is not just a visual comparison with hand-entered requirements:
+the web randomizer uses its palace-level results during item placement.
+
+### From ROM objects to traversable space
+
+1. Parse the level header, objects and exits from the supplied ROM.
+2. Render the room's terrain with `drawMap`, including object order, backgrounds
+   and extra terrain layers.
+3. `buildTraversalGrid` converts that terrain into a 13-row collision grid,
+   with 16 columns per room screen. Solidity thresholds and breakable, crumble
+   and lava codes are read from the ROM's corresponding bank.
+4. Mark locked doors, elevator shafts, collectible targets, side exits,
+   elevator exits and actual fall routes.
+5. Apply initial screen presence: a screen whose bit is clear starts with its
+   door open and its item already collected. Slot-based palace analysis defers
+   item presence while still applying door state.
+
+Side entrances use the game's low-to-high entry-height search. Falls use the
+exit byte selected by the source screen and retain screen-relative X at the
+destination. They are not equivalent to always taking the down-elevator exit.
+An elevator's shaft is excluded from pit detection because the elevator fills
+that shaft.
+
+### Testing movement and ability combinations
+
+The analyzer explores from each entrance with relevant subsets of:
+
+```text
+JUMP, FAIRY, HANDY_GLOVE, DOWNSTAB, UPSTAB, KEY
+```
+
+`KEY` here means permission to cross this room's locked door, not a counted key
+inventory. Counting happens in the palace graph.
+
+Link movement uses frame-by-frame jumps with normal initial vertical velocity
+`-4`, or `-5` with Jump, plus ROM-derived gravity constants, running speed and
+collision probes. It tries a bounded set of steering patterns rather than all
+possible controller inputs. It also explores walking, one-tile steps, falling,
+crumbling floors and elevator access.
+
+The glove permits side-breaking; vertical breaking also needs the appropriate
+stab. Newly broken blocks can expose more positions, while already reached
+launch points remain available. Fairy exploration can pass doors but not solid
+terrain or lava; it alternates with Link exploration at places Link can fit.
+
+Synthetic regression fixtures establish the model's expected thresholds:
+
+| Obstacle | Ordinary Link | With Jump | Fairy |
+|----------|---------------|-----------|-------|
+| Wall height | Up to 3 tiles | 4–5 tiles | Can bypass taller walls if space permits |
+| Gap width | Up to 4 tiles | 5 tiles | Can fly across wider gaps if space permits |
+
+These are checks of this movement model, not claims that every real room reduces
+to wall height or gap width alone.
+
+### Producing requirement expressions
+
+For each entrance/target pair, retain minimal sufficient ability sets. A set
+that includes every literal of a smaller successful set adds no new route.
+For example:
+
+```javascript
+// Alternative ways to reach a target:
+[
+    ["FAIRY"],
+    ["HANDY_GLOVE", "DOWNSTAB"]
+]
+// Serialized for existing overworld logic:
+["FAIRY | HANDY_GLOVE & DOWNSTAB"]
+```
+
+Array entries are ANDed; `&` binds more tightly than `|`. `[]` means reachable
+without an ability requirement. `null` means no modeled route, not a free path.
+The panel can compare against `z2-rooms.meta.js` and show reached Link/Fairy
+cells, but that manual metadata is not the source of the derived collision paths.
+
+### Boundaries of the model
+
+Enemies, boss fights, damage, magic costs and sword pickups are not simulated.
+Fairy item collection is assumed. The elevator is usable at any height in its
+shaft, but Fairy cannot ride it. Exploration has finite movement/breaking
+iterations. `TRAVERSAL_ASSUMPTIONS` is the authoritative list displayed by the UI.
+
+---
+
+## 30. Palace Graphs and Key-Order Safety
+
+Sources: [`Z2PalaceGraph.js`](../src/lib/zelda2/Z2PalaceGraph.js) and
+[`Z2PalaceAnalysis.js`](../src/lib/zelda2/Z2PalaceAnalysis.js).
+
+### Combining rooms
+
+`findPalaceRooms` walks exit records from each palace's entrance. Individual
+entrance/exit/item targets become namespaced graph nodes such as `1:RIGHT`.
+Intra-room edges carry the room analyzer's alternative requirement sets.
+Inter-room edges join the matching side, elevator or fall arrival without
+adding another item requirement. An overworld return is `OUTSIDE`.
+Missing matching arrivals produce warnings rather than guessed connections.
+
+| Palace | Parsed map set | Entrance room |
+|--------|----------------|---------------|
+| P1 | 5 | 0 |
+| P2 | 5 | 14 |
+| P3 | 6 | 0 |
+| P4 | 6 | 15 |
+| P5 | 5 | 35 |
+| P6 | 6 | 36 |
+| Great Palace | 7 | 0 |
+
+Keys are distinguished from major items and minor point bags/1UPs. Markers
+represent crystal statues, boss-key drops in crystal rooms, and Thunderbird.
+Completion means reaching the crystal target, or Thunderbird in Great Palace.
+It does not derive combat spells, the Great Palace barrier, or a Dark Link fight.
+Unmodeled completion literals such as `REFLECT`, `THUNDER` and `CRYSTALS` are
+retained from the existing location metadata.
+
+### Initial item and door state
+
+Initial screen-presence tables are at file offsets `0x17BA5`, `0x17BC5` and
+`0x17BE5` for parsed sets 5, 6 and 7. Each room uses one nibble, with one bit
+per screen. The same bit controls whether that screen's item is present and
+door starts locked.
+
+Ignoring these bits invents keys and doors that do not exist on a fresh save.
+For example, vanilla P1 starts with four of its eight doors already open, and
+P6 has zero ordinary collectible keys in this model. Crystal-room boss keys
+are counted; other key-dropping enemies such as P6's Rebonack minibosses are not.
+
+### Why counting total keys is insufficient
+
+Suppose one reachable key can open either:
+
+- Door A, hiding the palace item.
+- Door B, a dead end with no replacement key.
+
+A path search can find the item through A, and the palace has enough keys for
+that route. But a player who spends the key on B cannot follow it. The solver
+therefore reports two different answers:
+
+- **Possible:** some legal door-opening order reaches the goal.
+- **Guaranteed:** every modeled door-opening order can still reach the goal.
+
+Only guaranteed requirements are exported to world progression logic.
+
+### State search in `solvePalaceKeys`
+
+For a fixed ability set:
+
+1. Start at the palace entrance and expand through edges whose requirements
+   are satisfied. Closed doors remain blocked unless a route bypasses them.
+2. Count reachable key targets minus opened doors. Pickups are counted once;
+   opening a room's door consumes one key and keeps it open.
+3. Branch for every reachable closed door that the remaining keys can open.
+4. Memoize by the set of opened door rooms. Reachability expands as doors open.
+5. For each goal, combine child results using **any** for possible and **all**
+   for guaranteed. A reached goal succeeds; an unreached terminal state fails.
+
+`MAGIC_KEY` bypasses key spending. Fairy bypasses a door when the room graph
+provides a Fairy route. The model assumes at most one locked door per room.
+
+`reducePalace` repeats this for valid ability combinations, adds `MAGIC_KEY`,
+and keeps minimal guaranteed sets. Crucially, a set is exported as guaranteed
+only if it stays guaranteed with **every valid superset of abilities**.
+Extra abilities can expose more doors on which to waste a key, so safety is not
+automatically monotonic. The reducer explicitly checks this.
+
+### Applying derived requirements
+
+`getPalaceAnalysis` caches one analysis run per raw ROM byte-array identity.
+It analyzes rooms in approximately 25 ms work slices and throttles progress
+notifications; this is scheduling, not a guarantee of total analysis time.
+Viewing a palace can prioritize it. Item slots are labeled once, so candidate
+key layouts can be evaluated without repeating movement simulation.
+
+The web randomizer always awaits `derivePalaceLogic`. It copies location
+metadata, replaces palace item/completion requirements with reliable guaranteed
+results, and retains unmodeled completion literals.
+
+A palace retains hand-written requirements if analysis fails, emits graph
+warnings, or cannot reach its required item/completion target. Returned
+`fallbacks`, `layoutFallbacks` and `roomFallbacks` are logged by Home; a fallback
+is not evidence that the unsupported candidate was validated. The older
+command-line randomizer still uses static metadata.
+
+---
+
+## 31. Palace Key and Room Randomization
+
+These are three separate operations:
+
+1. **World item placement** chooses the major progression item in each palace.
+2. **Palace key shuffle** redistributes keys and minor-item screens.
+3. **Palace room shuffle** redistributes compatible rooms and rewires exits,
+   then places keys again and derives requirements for that new topology.
+
+### Shared item slots and presence
+
+[`Z2PalaceItems.js`](../src/lib/zelda2/Z2PalaceItems.js) identifies collectible
+objects by their ROM item-byte offsets. Rooms can share level data, so changing
+one byte changes every use of it. A layout consequently contains:
+
+- `contents`: item ID by shared ROM offset.
+- `presence`: enabled/disabled screen units for each map set.
+
+The cached base graph labels every collectible as `SLOT_<offset>`.
+`applyPalaceLayout` renames present slots to their intended item and removes
+absent ones. Shared bytes are resolved together, not independently per room.
+Major-item bytes reserved for world placement and screens containing doors are
+protected. Boss keys are markers, not shuffled collectible slots.
+
+### Key-only layout search
+
+With vanilla rooms, the seeded search preserves each palace's original key
+total and number of other item screens. It searches map sets 5 and 6 together
+within each set to respect shared-byte constraints. Great Palace is excluded
+from key/minor-item redistribution.
+
+Each candidate is applied to the graph and reduced again. Both the item and
+completion must remain guaranteed for **every ability set that guaranteed them
+in the original layout**. This is stronger than accepting one winning route:
+key-only shuffling must not make the derived requirements stricter.
+
+The default search allows 30 group attempts and 60 candidate selections per
+palace. A group that cannot find an acceptable layout retains its original item
+layout and records a reason. P6's zero-key baseline is retained; the shuffle
+does not manufacture enough keys to remove its vanilla bypass requirements.
+
+### Room pools and protected roles
+
+[`Z2PalaceRooms.js`](../src/lib/zelda2/Z2PalaceRooms.js) pools rooms only within:
+
+```text
+Parsed map set 5: P1, P2, P5
+Parsed map set 6: P3, P4, P6
+Parsed map set 7: Great Palace only
+```
+
+Each palace keeps its entrance, its boss room, its original room count and one
+major-item room where applicable. A major-item room can come from another
+palace in the pool. `palaceItems.itemOffsets` tells the ROM writer the moved
+pickup's actual address; world placement must not write only the old address.
+
+Room numbers, object data, enemies and screen-presence state stay attached to
+rooms. The shuffle changes exit records, not the room's internal geometry.
+Compatible map sets do not guarantee identical graphics in every palace CHR
+bank; presentation and engine-specific cases still need gameplay checks.
+
+### Falls, ports and room wiring
+
+Falls use screen-selected exit bytes and constrained landing screens. Such
+rooms are bonded into units rather than separated arbitrarily. Examples include
+P4's 24→30→34 sequence, P6's 40→45→48→55 loop, and GP's 41→45→48 chain.
+Dark Link stays behind Thunderbird.
+
+The shuffler partitions units between palaces while balancing left/right and
+up/down ports. It grows a randomized spanning tree from the entrance,
+prioritizing multi-port units over dead ends, then pairs leftover ports.
+Ordinary paired exits are reciprocal and never connect a room to itself.
+Side exits arrive on screen 3 or 0 of the destination; elevator arrivals use
+the destination elevator screen. Dormant bytes behind closed room sides are
+cleared so they cannot point into another palace.
+
+### Room-shuffle acceptance is different from key-only acceptance
+
+Keys/minor items are placed for the new topology. Palaces with keys adjust
+their key target by the change in initially locked doors; P6 still gets zero.
+Great Palace keeps its collectible layout while its room wiring is checked.
+
+`roomLayoutProblem` requires:
+
+- Reachable, guaranteed completion and a reachable major item where applicable.
+- No new dependence on `MAGIC_KEY` or `FAIRY`: for every vanilla guaranteed
+  route, a new guaranteed route must require no additional member of that pair.
+- Other traversal requirements, such as Jump, glove or stabs, **may change**.
+  Their newly derived requirements feed the world item-placement solver.
+
+This deliberate distinction permits meaningful room randomization without
+newly forcing the two strongest door bypasses. It does not promise that every
+shuffled palace has exactly its vanilla requirements.
+
+Defaults allow 300 layout attempts per room pool and up to 25 wiring attempts
+per palace partition. Failure keeps that pool's vanilla rooms and reports
+`roomFallbacks`. Shuffling rooms automatically enables shuffled keys in the UI;
+keys can be independently selected only with vanilla rooms.
+
+### Writing and inspecting the result
+
+`derivePalaceLogic` returns updated location metadata plus `palaceItems`.
+`ROM.patchRom` consumes its exit writes, item layout, presence bits and moved
+major-item offsets. Requirements and ROM bytes therefore describe the same
+chosen layout rather than analyzing vanilla and then shuffling blindly.
+
+With `localStorage.mode = "ADMIN"`, full palace maps render the current parsed
+ROM. Their grid is a visualization of the graph, not in-game spatial geometry.
+Neighboring links are gold, displaced links orange, falls dashed, and one-way
+links have arrows. Each room opens its single-room viewer and traversal panel.
+
+---
+
+## 32. Spells, Starting Inventory and Shared Flags
+
+### Town spell shuffle
+
+[`SpellShuffle.js`](../src/lib/rando/SpellShuffle.js) permutes which spell
+each town teaches. Name, function/effect data, magic costs and wise-man text
+move together. Quest-item and magic-container prerequisites stay attached to
+the town. Logic must look up the assigned town rather than assume that
+learning Thunder always means satisfying the eight-container check.
+
+Newly learned spells/abilities trigger another check of previously inaccessible
+item locations. Some assignments still create progression loops; Home retries
+with the seed-derived next spell order, up to ten world attempts.
+
+### Starting loadout
+
+[`StartingLoadout.js`](../src/lib/rando/StartingLoadout.js) writes new-save
+levels, containers, equipment, spells and techniques. The same starting
+inventory seeds the logic solver. With shuffled spells, a selected starting
+spell is written to its newly assigned slot. Levels are restricted to 1–8,
+heart containers to 1–8 and magic containers to 4–8.
+
+The container pickup patch caps counts at eight; excess heart containers are
+replaced with point bags. Existing save RAM/save states do not acquire a new
+ROM's starting loadout: use a fresh character when testing.
+
+### Flags and effective settings
+
+[`Flags.js`](../src/lib/rando/Flags.js) packs options into a versioned hex bit
+stream appended as `SEED#FLAGS`. Version 2 adds continent connections; version 1
+decodes with vanilla connections. Enum ordering is part of the wire format.
+Set-valued equipment/spell/technique selections use bit masks, and trailing zero
+nibbles are omitted (`SEED#2` means current defaults).
+
+Retired `specialAreas` and `palaceLogic` fields remain in the codec for backward
+readability. Home normalizes pasted settings to generated special continents
+and derived palace logic, and forces shuffled keys when rooms are shuffled.
+Thus an old flags string remains readable but cannot re-enable those retired UI
+choices. The displayed/copied value reflects effective options after blur.
+
+Full randomization enables all shuffle options and picks a non-legacy style
+and climate. Chaos adds a randomized starting loadout. These buttons do not
+change the seed; their chosen settings are captured in flags.
+
+---
+
+## 33. Shuffled Continent Connections and Test Hubs
+
+Sources: [`ContinentConnections.js`](../src/lib/rando/ContinentConnections.js),
+[`Z2ContinentConnections.js`](../src/lib/zelda2/Z2ContinentConnections.js),
+and [`EnemyTestRom.js`](../src/lib/rando/EnemyTestRom.js).
+
+### Topology and logical placement
+
+Four transport pairs exist: bridge, raft, cave 1 and cave 2. A seeded stream
+`(seed ^ 0x434F4E4E) >>> 0` assigns each pair two distinct continents, retrying
+up to 256 times for a topology connected from West. Each continent has at most
+one endpoint of a given transport type. Every pair is reciprocal, and raft
+links require `RAFT` in both directions.
+
+Only intercontinental endpoint metadata/template entries are replaced. Towns,
+palaces and ordinary caves remain on their physical continents. A location's
+`worldNumber` and a graph node's `continent` indicate its physical continent;
+an external record's `continent` bits indicate its **destination**.
+
+Non-cave endpoints need an adjacent horizontal water landing. Suitable sites
+are annotated before ordinary placement, not reserved so early that local
+cave pairing runs out of sites. After placement, a selected mountain neighbor
+can become water without adding a walkable connection between isolation zones.
+
+The UI enables generated organic maps for this mode. Choosing vanilla terrain
+or a legacy style restores vanilla connections. Incompatible combinations
+pasted through flags are rejected at generation.
+
+### ROM endpoint encoding
+
+Each continent reserves slots 40–43:
+
+| Slot | Transport |
+|------|-----------|
+| 40 | Bridge |
+| 41 | Raft |
+| 42 | Cave 1 |
+| 43 | Cave 2 |
+
+With `base = LOCATION_TABLES[world] + slot`, write:
+
+```text
+base        = y | 0x80        external flag
+base + 0x3F = x               no entry subtraction flags
+base + 0x7E = slot            reserved map/slot signature
+base + 0xBD = destination     mapSet 0, passThrough 0
+```
+
+Location table bases are file offsets `0x462F`, `0x610C`, `0x862F`, `0xA10C`.
+The corresponding slot on the destination provides the landing coordinates.
+Unused reserved slots have Y=0 so dormant records cannot intercept entrances.
+
+### Native routine patches
+
+All offsets here include the 16-byte NES header:
+
+| File offset | Purpose |
+|-------------|---------|
+| `0x1CD58` | Select overworld PRG bank by actual destination region: `[1,1,2,2]`; preserve town/palace bank selection |
+| `0x1C516`, `0x1CD94` | Select primary/secondary location/enemy tables from region parity |
+| `0x5A9` | Recognize raft slot 41 on every continent, enforce Raft ownership, retain native transport animation |
+| `0x5E5` | Apply bridge music correction only for bridge slot 40 |
+
+Expected original instructions are checked before these patches are written.
+They apply only to shuffled adventures and fixed test hubs. Independently,
+the expanded-map loader uses region parity for **map pointers** (Section 21);
+fixing location-table selection alone does not ensure the terrain loads.
+
+### Fixed transport test loop
+
+Enemy test hubs use this explicit two-way route:
+
+```text
+West --cave 1-- Death Mountain --raft-- East --bridge-- Maze --cave 2-- West
+```
+
+On each map, the onward endpoint is `(23,49)` and the arrival endpoint
+`(24,49)`. A single mountain sits immediately above each at Y=48.
+North Castle remains `(23,52)`, so the West connection is directly north.
+Ordinary hub entrances are spaced three tiles apart around that area.
+Local interiors and ordinary cave routes remain intact; this mode is for
+testing, not a normal progression seed.
+
+New saves start at 8/8/8 with full containers, items, spells, techniques and no
+remaining crystals. Test with fresh save RAM rather than an old save state.
+
+---
+
+## 34. Validation and Regression Tests
+
+The tests cover several distinct claims; passing one layer does not prove the
+others. No copyrighted ROM or graphics are bundled in the suite.
+
+| Layer | Tests and what they establish |
+|-------|-------------------------------|
+| Room movement | [`Z2Traversal.test.js`](../src/lib/zelda2/Z2Traversal.test.js): synthetic wall/gap thresholds, doors, breakable walls/floors, pits versus lava, elevators, ledges, missing exits and requirement formatting |
+| Actual room decoding | Optional ROM tests check Parapa's key/door path and Great Palace room 45's hidden-floor routes using parsed and rendered data |
+| Non-palace locations | [`Z2LocationAnalysis.test.js`](../src/lib/zelda2/Z2LocationAnalysis.test.js): directional multi-room paths, native named returns, exact pickup bytes, scripted alternatives, independent return probes and immutable inputs; optional ROM tests cover all 130 vanilla non-palace entries |
+| Palace key semantics | [`Z2PalaceGraph.test.js`](../src/lib/zelda2/Z2PalaceGraph.test.js): reachable key before door; no-key bypasses; wrong-door spending is possible but not guaranteed; extra abilities can expose unsafe spending; presence bits and boss markers |
+| Derived metadata | [`Z2PalaceAnalysis.test.js`](../src/lib/zelda2/Z2PalaceAnalysis.test.js): merge modeled requirements, preserve unmodeled literals, use explicit fallbacks and share one analysis run |
+| Key shuffle | [`Z2PalaceItems.test.js`](../src/lib/zelda2/Z2PalaceItems.test.js): shared-byte consistency, screen presence, counts, no-stricter-than-vanilla acceptance and ROM round-trip analysis |
+| Room shuffle | [`Z2PalaceRooms.test.js`](../src/lib/zelda2/Z2PalaceRooms.test.js): vanilla port model, fixed roles, room counts, reciprocal exits, guarded requirement policy and re-analysis of patched exits/layout |
+| Terrain | [`OverworldGenerator.test.js`](../src/lib/rando/OverworldGenerator.test.js): deterministic output, tile/template reachability, gate requirements, RLE budget, special-continent inventories and cosmetic-decoration invariants |
+| World progression | [`ContinentConnections.test.js`](../src/lib/rando/ContinentConnections.test.js): topology invariants and all 36 organic style/climate combinations, with spell shuffle and selected Chaos starting inventories, within the attempt budget |
+| Native transport | [`Z2ContinentConnections.test.js`](../src/lib/zelda2/Z2ContinentConnections.test.js): 48 directed transport/source/destination combinations, endpoint coordinates, raft gating, preserved town/palace bank selection and all four expanded-map copies |
+| Hub patch integrity | [`EnemyTestRom.integration.test.js`](../src/lib/rando/EnemyTestRom.integration.test.js): parse/write round trips, hidden inactive slots, preserved interiors/local routing, unchanged CHR and untouched clean input |
+| UI and flags | [`Home.test.jsx`](../src/routes/Home.test.jsx), [`Flags.test.js`](../src/lib/rando/Flags.test.js), [`Presets.test.js`](../src/lib/rando/Presets.test.js), [`App.test.js`](../src/App.test.js): ordering/grouping, automatic settings, old flag decoding, invalid-input handling and ROM load errors |
+| Location diagnostics UI | [`Locations.test.jsx`](../src/routes/Locations.test.jsx): no-ROM instructions, separate physical/scripted requirements, source-room links, location selection, error states and user-initiated batch analysis |
+
+### ROM round trips matter
+
+Comparing a candidate graph to itself does not test the ROM writer. Palace
+round-trip tests write exit bytes, item IDs and screen presence into a fresh
+ROM, parse that result, rerun traversal/palace analysis, and compare the actual
+room sets and item/completion requirements with the candidate's predictions.
+This catches mismatches between the solver's model and what was encoded.
+
+Likewise, map previews alone do not prove native map loading. The transition
+test's small 6502 interpreter executes the actual patched/native instructions
+against a supplied ROM. It stops or stubs mapper boundaries explicitly; it is
+not a full emulator. The expanded-map test selects each real PRG bank and checks
+the full copied `0x580` bytes in CPU RAM, covering the Maze lookup regression
+that pointer/coordinate assertions alone missed.
+
+### Running validation
+
+From the repository root:
+
+```sh
+# Synthetic/unit tests; ROM-gated tests are skipped.
+CI=true npm test -- --watchAll=false --runInBand
+
+# Add parser, traversal, location comparison, layout round-trip and native-routing tests
+# against your own supported clean US ROM.
+Z2_TEST_ROM=/absolute/path/to/zelda2.nes CI=true npm test -- --watchAll=false --runInBand
+
+# Production bundle and existing lint checks.
+npm run build
+```
+
+The fixed test loop's Maze Island map-loading correction has also been confirmed
+in an emulator playtest. This is evidence for that tested route, not exhaustive
+gameplay validation of every generated topology or palace.
+
+---
+
+## 35. Vanilla Non-Palace Location Validation
+
+[`Z2LocationAnalysis.js`](../src/lib/zelda2/Z2LocationAnalysis.js) applies the room
+traversal model to caves, item locations, fixed encounters and town streets,
+then compares the results with `z2-location.meta.js`. Open **Location Traversal**
+in the ADMIN tools, or navigate to `/locations/JUMP_CAVE_N` after loading an
+original US ROM. Individual locations run on demand; **Analyze all locations**
+processes the 130 non-palace entries. Room work is cached per ROM byte-array
+identity and yields between rooms so the page can display progress.
+
+**This is a diagnostic only.** It does not update location metadata, feed derived
+requirements into the overworld randomizer, rewrite level data, or claim support
+for ROM hacks. Extended/randomized ROMs receive an explicit unsupported result.
+Normal ROM loading and generation do not start this analysis.
+
+### Persistent traversal cache
+
+Both palace results and non-palace location reports are stored under the shared
+localStorage key `traversal[ROM_HASH]`. The hash is SHA-256 over the complete ROM
+file, computed locally with Web Crypto. The versioned payload has independent
+`palaces` and `locations` sections; writes preserve the other section.
+Palace results retain requirements, base graphs, item models and compact room
+connectivity sufficient for key and room shuffling, rather than movement
+closures or full collision grids. Location entries are reattached to the
+currently loaded ROM instead of storing its parsed records.
+
+Cache lookup precedes traversal extraction. Failed analyses are not persisted.
+Invalid/outdated cache data is re-extracted, and storage/quota errors are logged
+without preventing in-memory analysis. The cache contains derived data, not ROM
+bytes or graphics. Increment the cache schema version when solver physics,
+metadata or serialized graph semantics change.
+
+The ADMIN-only **Re-extract traversal requirements** button on either traversal
+page waits for current work, removes this ROM's persisted cache and both
+in-memory runs, then rebuilds palace and non-palace traversal. It does not
+clear other ROMs' caches or unrelated localStorage settings.
+
+### Actual entries and named returns
+
+The baseline metadata identifies the location to compare, but the selected
+ROM's overworld record supplies its actual room, entry flags and map set.
+Ordinary raw map-set-zero locations use their physical continent's side-view
+bank; town map sets 1/2 resolve to parsed set 4. External continent connectors
+are classified as transport rather than ordinary room paths.
+
+Position codes 0/3 mean side entry. Codes 1/2 start in the indicated screen's
+center at native X low byte `$70`, using the game's entry-height search.
+The overworld falling-entry flag selects screen 1 and starts falling at
+X low byte `$70`, Y `$10` (bank 7 `$CC40` and `$C6EF`). Pass-through encounters
+can enter from either side depending on overworld facing, so each arrival and
+each crossing direction is analyzed independently.
+
+A header width of zero disables scrolling; it does not mean that only screen
+zero's level objects matter. Such locations can select a fixed viewport on
+screen 1 or 2. Analysis crops the rendered 64-column buffer to the actual
+viewport and adjusts pickup coordinates without changing the map renderer or
+the default palace/room analysis.
+
+Overworld exits are **not all one `OUTSIDE` node**. Native bank 7 `$CB59`
+subtracts the segment bits from the entered location's index:
+
+```text
+entry index = entry's first-byte offset - continent location-table base
+base index  = entry index - caveSeg - 2 * reserved
+return slot = base index + exit.xCoord
+```
+
+The resulting slot is resolved to its named location in the same continent.
+This keeps both ends of a cave, and all four endpoints of a multi-exit cave,
+distinct without trusting the metadata's links to manufacture return routes.
+Unknown slots receive warnings. Internal side transitions likewise use the
+ROM's actual arrival code, including center-screen arrivals, rather than
+assuming every transition enters from the opposite edge.
+
+### Directional graph reduction and pickup identity
+
+`buildRoomGraph`, shared with the palace wrapper, joins the per-room movement
+edges with free room-transition edges. The palace wrapper retains its previous
+defaults; the location report opts into native screen-entry decoding and named
+outside nodes.
+
+The location reducer propagates minimal sufficient ability sets through this
+directed graph. Edges along a path combine with AND; alternative paths combine
+with OR. Superset requirements are discarded, allowing cycles without an
+unbounded path search. Forward and reverse directions are never silently
+interchanged.
+
+Expected item targets are identified using their exact collectible-byte offsets
+from `z2-vanilla.items.js`, not just names such as `LARGE_ITEM`. A missing or
+ambiguous slot is explicit; an NPC reward without a collectible object is
+reported as scripted. Town-door transitions are not part of this first model,
+so Spell Town's interior/scripted pickups are not incorrectly treated as
+unrestricted street pickups.
+
+The report also probes paths **starting at each pickup**. Merely reaching an
+item and independently reaching an exit from the entrance does not prove a
+return path. These probes start at fitting pickup-touch positions with a fresh
+collision state. Their edges are excluded from the forward graph so an
+independently seeded return cannot become a progression shortcut.
+
+Return probes are still existential, independent experiments: they do not
+prove escape from every pickup-touch state, preserve a particular approach's
+broken blocks, model magic remaining, or account for key-spending order.
+
+### Metadata comparison and current findings
+
+The report shows physical requirements, the original metadata expression, and
+the comparison separately. Requirement expressions are parsed with the same
+AND/OR syntax as the overworld. Alternatives containing non-movement literals
+such as `BAGU_SAUCE`, `SPELL` or `MAGIC7` remain visible as unmodeled semantic
+conditions; they are never stripped into a free physical route.
+
+Representative vanilla results:
+
+| Location/path | Physical result and interpretation |
+|---------------|------------------------------------|
+| Jump Cave north to south | `JUMP \| FAIRY`, matching metadata |
+| Jump Cave south to north | No ability requirement, matching the directional metadata |
+| Fairy Cave hole to exit | `FAIRY`, including the falling overworld entry |
+| Fairy Cave exit to hole | No ability requirement in the movement model |
+| Medicine Cave | Pickup at `0x5069` in room 15; found beyond the entrance room |
+| Hammer Cave | Pickup at `0x6512` in room 21; graph includes the elevator-linked rooms |
+| Saria/Life Town, either direction | `FAIRY` is a valid physical path across the water |
+| Fixed-screen rewards | Examples include P6 Heart on screen 1 and the beach extra life on screen 2 |
+
+Saria's metadata also contains `JUMP` and, in one direction, `BAGU_SAUCE`.
+The current static collision model does not reproduce every one of those
+alternatives. The result is a **partial physical comparison**, not evidence to
+remove Fairy, Bagu's permission, or JUMP from progression logic.
+
+Some Death Mountain four-endpoint elevator cave routes have unresolved
+arrival geometry in the current room model. Those graphs show explicit
+warnings and incomplete comparisons, not proven unreachable paths.
+Other physical differences remain investigation leads, not automatic fixes.
+Town scripts, quest rewards, container checks, NPC state, combat and damage
+still need separate semantic handling. Locations with locked doors are partial
+because this reducer does not duplicate the palace key-supply/order solver.
+Multiple merged fall-arrival contexts are also marked incomplete.
+
+### Validation
+
+Synthetic tests exercise directional path composition and cycles, semantic
+AND/OR alternatives, named return slots, actual arrival codes, pickup-byte
+identity, missing room arrivals, caching, surfaced errors and immutable inputs.
+Room tests exercise center/falling entries, fixed-screen cropping and a pickup
+that is reachable by dropping but needs Fairy to return.
+
+With `Z2_TEST_ROM` set, regressions cover Jump/Fairy Cave in both directions,
+Medicine/Hammer pickups and independent returns, Saria's Fairy path and retained
+metadata, fixed-screen item locations, both forced-encounter directions, and a
+batch report for every non-palace entry. The batch test verifies that neither
+ROM bytes nor hand-written metadata were modified.
+
+---
+
+*Maintained against the source of Zelda 2 Randomizer React. File offsets refer
+to the supported US ROM layout unless explicitly identified as CPU/RAM addresses.
+Documented solver guarantees apply only within the stated models and assumptions.*
