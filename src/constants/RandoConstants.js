@@ -1,1 +1,1 @@
-export const RANDOMIZER_VERSION = "2.0.0-beta";
+export const RANDOMIZER_VERSION = "3.0.0-rc";

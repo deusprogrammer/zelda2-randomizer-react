@@ -17,9 +17,13 @@ It's a work in progress.  Be kind.  I'm also willing to collaborate if anyone is
 The interface uses a responsive forest-and-gold theme. In the existing admin
 tools (`localStorage.mode = "ADMIN"`), overworld and side-view maps default to
 pixel-art terrain extracted from the ROM you select. No ROM or extracted artwork
-is bundled, uploaded, or saved to browser storage. Closing the ROM releases the
-loaded game data; navigating between map pages keeps the original ROM available
-for subsequent randomization.
+is bundled or uploaded. The uploaded vanilla ROM is saved locally in
+`localStorage.vanillaRom` as base64 and restored on the next visit, including
+direct links to map pages. Generated ROMs and ROM-editor changes never overwrite
+this clean input. **Close ROM** removes the saved copy and releases the loaded
+game data. Browser storage/quota errors are reported; if saving fails, the loaded
+ROM remains usable for the current visit. Extracted graphics are rebuilt from
+the locally saved ROM rather than stored separately.
 
 - Use **ROM graphics** above each map to switch back to diagnostic colors.
 - Outlined overworld locations are keyboard-focusable links to side-view rooms.

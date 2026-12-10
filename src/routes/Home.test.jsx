@@ -7,13 +7,15 @@ import { cleanRomAtom, romAtom } from "../atoms/rom.atom";
 import { generateEnemyTestRom } from "../lib/rando/EnemyTestRom";
 import { toast } from "react-toastify";
 import { DEFAULT_FLAGS, formatSeedAndFlags, parseSeedAndFlags } from "../lib/rando/Flags";
+import { parse } from "../lib/Z2Parser";
+import { VANILLA_ROM_KEY } from "../lib/zelda2/Z2RomStorage";
 
 jest.mock("react-markdown", () => ({children}) => <div>{children}</div>);
 jest.mock("../lib/rando/EnemyTestRom", () => ({
     generateEnemyTestRom: jest.fn(),
     TEST_REGIONS: ["West Hyrule", "Death Mountain", "East Hyrule", "Maze Island"]
 }));
-jest.mock("../lib/Z2Parser", () => ({parse: bytes => ({rawBytes: bytes, isExtendedRom: true})}));
+jest.mock("../lib/Z2Parser", () => ({parse: jest.fn(bytes => ({rawBytes: bytes, isExtendedRom: true}))}));
 jest.mock("file-saver", () => ({saveAs: jest.fn()}));
 jest.mock("react-toastify", () => ({
     toast: {error: jest.fn(), promise: jest.fn(promise => promise.catch(() => {}))}
@@ -28,6 +30,7 @@ const renderHome = () => render(<Provider initialValues={[
 beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    parse.mockImplementation(bytes => ({ rawBytes: bytes, isExtendedRom: true }));
     window.scrollTo = jest.fn();
     localStorage.clear();
     generateEnemyTestRom.mockReturnValue({
@@ -35,7 +38,53 @@ beforeEach(() => {
         entrances: [{locationKey: "NORTH_CASTLE", continent: 0, x: 23, y: 52}]
     });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+});
+
+const uploadRom = () => {
+    jest.spyOn(window, "FileReader").mockImplementation(() => {
+        const listeners = {};
+        return {
+            addEventListener: (name, callback) => { listeners[name] = callback; },
+            readAsArrayBuffer: () => listeners.load({ target: { result: original.slice().buffer } })
+        };
+    });
+    render(<Provider><MemoryRouter><Home /></MemoryRouter></Provider>);
+    fireEvent.change(screen.getByLabelText("Choose a ROM file"), {
+        target: { files: [new File([original], "original.nes")] }
+    });
+};
+
+test("saves only the uploaded vanilla input, never a generated ROM, and Close ROM forgets it", async () => {
+    parse.mockReturnValueOnce({ rawBytes: original, isExtendedRom: false });
+    uploadRom();
+    const saved = btoa(String.fromCharCode(...original));
+    expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe(saved);
+    fireEvent.change(screen.getByLabelText("ROM mode"), { target: { value: "ENEMY_TEST" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate Enemy Test ROM" }));
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe(saved);
+    fireEvent.click(screen.getByRole("button", { name: "Close ROM" }));
+    expect(localStorage.getItem(VANILLA_ROM_KEY)).toBeNull();
+    expect(screen.getByLabelText("Choose a ROM file")).toBeInTheDocument();
+});
+
+test("loading an extended ROM does not overwrite the saved vanilla original", () => {
+    localStorage.setItem(VANILLA_ROM_KEY, "original");
+    uploadRom();
+    expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe("original");
+});
+
+test("reports quota failures but leaves the uploaded vanilla ROM usable", () => {
+    parse.mockReturnValueOnce({ rawBytes: original, isExtendedRom: false });
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
+    uploadRom();
+    expect(screen.getByRole("button", { name: "Randomize ROM" })).toBeEnabled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("ROM loaded, but could not be saved"));
+});
 
 test("generates test hubs from the clean input, shows the guide and downloads the generated seed's filename", async () => {
     renderHome();

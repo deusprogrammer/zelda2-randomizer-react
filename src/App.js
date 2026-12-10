@@ -1,5 +1,10 @@
 import {BrowserRouter as Router, Routes, Route, Link} from 'react-router-dom';
-import {ToastContainer} from 'react-toastify';
+import { useEffect, useState } from 'react';
+import { useAtom } from 'jotai';
+import {ToastContainer, toast} from 'react-toastify';
+import { cleanRomAtom, romAtom } from './atoms/rom.atom';
+import { restoreVanillaRom } from './lib/zelda2/Z2RomStorage';
+import { RANDOMIZER_VERSION } from './constants/RandoConstants';
 
 import Home from './routes/Home';
 import Map from './routes/Map';
@@ -13,6 +18,27 @@ import HexViewer from './routes/HexViewer';
 import TerrainGeneratorTest from './routes/TerrainGeneratorTest';
 
 const App = () => {
+    const [romData, setRomData] = useAtom(romAtom);
+    const [, setCleanRom] = useAtom(cleanRomAtom);
+    const [restoring, setRestoring] = useState(true);
+
+    useEffect(() => {
+        if (!restoring) return;
+        if (!romData) {
+            try {
+                const saved = restoreVanillaRom();
+                if (saved) {
+                    setCleanRom(saved.rawBytes);
+                    setRomData(saved);
+                }
+            } catch (error) {
+                console.error("Unable to restore saved ROM:", error);
+                toast.error(`Unable to restore saved ROM: ${error.message}. Please select your ROM again.`);
+            }
+        }
+        setRestoring(false);
+    }, [restoring, romData, setCleanRom, setRomData]);
+
     return (
         <div className="app-shell">
             <ToastContainer theme="dark" position="bottom-right" />
@@ -24,7 +50,7 @@ const App = () => {
                     </Link>
                 </header>
                 <main>
-                <Routes>
+                {restoring ? <p role="status">Restoring saved ROM...</p> : <Routes>
                     <Route path={`${process.env.PUBLIC_URL}/`} element={<Home />} />
                     <Route path={`${process.env.PUBLIC_URL}/maps/:mapSet/:mapNumber`} element={<Map />} />
                     <Route path={`${process.env.PUBLIC_URL}/maps/:locationKey`} element={<Map />} />
@@ -35,9 +61,9 @@ const App = () => {
                     <Route path={`${process.env.PUBLIC_URL}/terrain`} element={<TerrainGeneratorTest />} />
                     <Route path={`${process.env.PUBLIC_URL}/cdl`} element={<CDLViewer />} />
                     <Route path={`${process.env.PUBLIC_URL}/hex`} element={<HexViewer />} />
-                </Routes>
+                </Routes>}
                 </main>
-                <footer className="app-footer">ROM files and extracted graphics stay in your browser.</footer>
+                <footer className="app-footer">Version {RANDOMIZER_VERSION} | ROM files and extracted graphics stay in your browser.</footer>
             </Router>
         </div>
     );

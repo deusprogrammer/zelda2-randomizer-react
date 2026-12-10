@@ -31,6 +31,7 @@ import { enemyLevelsFromRom } from "../lib/zelda2/Z2Enemies";
 import { enemyTerrainFromRom } from "../lib/zelda2/Z2EnemyTerrain";
 import { generateEnemyTestRom, TEST_REGIONS } from "../lib/rando/EnemyTestRom";
 import { derivePalaceLogic, getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnalysis";
+import { forgetVanillaRom, storeVanillaRom } from "../lib/zelda2/Z2RomStorage";
 
 // Subscribes on its own so analysis progress does not re-render the whole (map-heavy) home page.
 const PalaceAnalysisStatus = ({ rom }) => {
@@ -110,6 +111,14 @@ const Home = () => {
         setWalkthrough("");
         setTestEntrances([]);
         setGeneratedFileName(null);
+        if (!parsed.isExtendedRom) {
+          try {
+            storeVanillaRom(bytes);
+          } catch (error) {
+            console.error("Unable to save vanilla ROM:", error);
+            toast.error(`ROM loaded, but could not be saved in this browser: ${error.message}`);
+          }
+        }
       } catch (error) {
         console.error("Unable to load ROM:", error);
         toast.error(error.message);
@@ -352,8 +361,9 @@ const Home = () => {
             <p>Select your US Zelda II ROM to configure the randomizer.</p>
             <label htmlFor="rom-file" className="file-label">Choose a ROM file</label>
             <input id="rom-file" type="file" accept=".nes" onChange={onFileLoad} />
-            <p className="privacy-note">Processed on your device. Your ROM is never uploaded. Map graphics are extracted directly from your file.</p>
-            <span className="version-badge">BETA / {RANDOMIZER_VERSION}</span>
+            <p className="privacy-note">Processed on your device. Your ROM is never uploaded. The vanilla ROM is saved in this browser
+              and restored on your next visit. Close ROM removes the saved copy. Map graphics are extracted directly from your file.</p>
+            <span className="version-badge">RC / {RANDOMIZER_VERSION}</span>
           </div>
         </section>
         <div className="about-panel">
@@ -756,6 +766,13 @@ const Home = () => {
           <button
             disabled={generating}
             onClick={() => {
+              try {
+                forgetVanillaRom();
+              } catch (error) {
+                console.error("Unable to remove saved ROM:", error);
+                toast.error(`Unable to remove saved ROM: ${error.message}`);
+                return;
+              }
               setRomData(null);
               setCleanRom(null);
               setWalkthrough("");
@@ -766,6 +783,8 @@ const Home = () => {
           >
             Close ROM
           </button>
+          <p className="privacy-note">Vanilla ROMs are saved only in this browser and restored on your next visit.
+            Close ROM removes the saved copy. Generated ROMs are not saved.</p>
         </div>
 
         {mode === "ADMIN" ? (

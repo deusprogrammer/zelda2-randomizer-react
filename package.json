@@ -1,6 +1,6 @@
 {
   "name": "zelda2-randomizer-react",
-  "version": "1.0.0-beta",
+  "version": "3.0.0-rc",
   "private": true,
   "dependencies": {
     "@react-sigma/core": "^3.1.0",
