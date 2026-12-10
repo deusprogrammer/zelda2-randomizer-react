@@ -1,5 +1,6 @@
 import { calculateNESOffsets, extractNESHeaders } from './nes/NESUtils';
 import { extractGraphics } from './zelda2/Z2Graphics';
+import { extractContinentConnectors } from './zelda2/Z2ContinentConnections';
 import {
     extractEastHyruleSpriteMap,
     extractWestHyruleSpriteMap,
@@ -74,6 +75,7 @@ export const parse = (rom) => {
         }
     ];
 
+    extractContinentConnectors(rom, overworld);
     return {
         nesHeaders,
         nesOffsets,

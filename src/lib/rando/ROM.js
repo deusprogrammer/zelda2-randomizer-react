@@ -1,6 +1,7 @@
 import parse from "../Z2Parser";
 import { assembleCode } from "../memory/Assembler";
 import { CONTINENT_EXIT_MAPPINGS, CREDITS_OFFSET, OVERWORLD_SPRITE_MAPPING, PALACE_PALETTE_LOCATIONS, RANDO_MAP_OFFSETS } from "../zelda2/Z2MemoryMappings";
+import { connectorInfo, connectionEndpoints, writeContinentConnections } from "../zelda2/Z2ContinentConnections";
 import { stringToZ2Bytes } from "../zelda2/Z2Utils";
 import itemMetaData from '../zelda2/templates/z2-vanilla.items';
 import locationMetadata from '../zelda2/templates/z2-location.meta';
@@ -338,8 +339,9 @@ export class ROM {
 
         // Copy map data to RAM
         this.writeAsmToROM(0x1cdd6, `
-            LDX $0706       # load overworld number into X
-            LDA $cd27,X     # overworld to map pointer offset
+            LDA $0706       # paired continents share a bank: West/DM or East/Maze
+            AND #$01        # select primary or secondary map within that bank
+            ASL A
             TAX             # into index X
             LDA $8508,X     # put ROM pointer into $02-$03
             STA $02
@@ -415,7 +417,7 @@ export class ROM {
         Object.keys(graphData).filter(nodeName => graphData[nodeName].continent === continent).forEach(nodeName => {
             let node = graphData[nodeName];
             let {x, y} = node;
-            let {type} = locationMetadata[node.mappedLocation];
+            let {type} = locationMetadata[node.mappedLocation] || connectorInfo(node.mappedLocation);
             mapBlocks[(y - 30) * 64 + x] = OVERWORLD_SPRITE_MAPPING[type];
         })
 
@@ -489,7 +491,7 @@ export class ROM {
      * Patch the ROM with the graph
      * @param {Object} palaceItems optional palace key (and room) layout from derivePalaceLogic
      */
-    patchRom = (graphData, mapData, levelData, palaceItems = null) => {
+    patchRom = (graphData, mapData, levelData, palaceItems = null, continentConnections = null) => {
         // Patch ROM here
         console.log("PATCHING ROM...");
 
@@ -502,10 +504,12 @@ export class ROM {
         this.fixPalaceHeartSprite();
 
         // Set locations and items
+        const connectors = new Set(continentConnections ? connectionEndpoints(continentConnections).map(endpoint => endpoint.key) : []);
         Object.keys(graphData).forEach((nodeName) => {
             // Gather all needed information from our location metadata and template
             let targetNode = graphData[nodeName];
             let {x, y, continent, mappedLocation, mappedItems} = targetNode;
+            if (connectors.has(mappedLocation)) return;
             let mappedNode = Object.keys(graphData).find(mappedNodeName => graphData[mappedNodeName].locationKey === mappedLocation);
             let {locationKey} = graphData[mappedNode];
 
@@ -554,6 +558,7 @@ export class ROM {
             }
         });
         
+        if (continentConnections) writeContinentConnections(this.rom, continentConnections, Object.values(graphData));
         this.writeMaps(mapData, graphData);
         this.patchEnemies(levelData);
         if (palaceItems) {

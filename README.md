@@ -130,17 +130,28 @@ To rapidly test enemies:
 5. The 137 template locations are gathered into four open road hubs (West
    Hyrule, Death Mountain, East Hyrule, Maze Island), with ordinary entrances
    three tiles apart around `(23,52)`. Expand the generated entrance guides for
-   exact coordinates, including the separately positioned docks/bridge.
-   Original interiors, cave links, continent destinations and palace identities
-   remain intact. Use the raft to reach East Hyrule, the western mountain caves
-   for Death Mountain, and the eastern bridge for Maze Island.
+   exact coordinates. Ordinary interiors, local cave links and palace identities
+   remain intact; intercontinental travel uses this fixed two-way loop:
 
-Only enemies are shuffled in test mode; items and locations are not shuffled.
+   **West --cave 1-- Death Mountain --raft-- East --bridge-- Maze Island --cave 2-- West**
+
+   The expanded-map loader selects the primary or secondary map within the
+   destination bank explicitly, including Maze Island; it no longer indexes
+   past the vanilla three-entry region lookup when entering continent 3.
+
+   Each hub's onward connector is at `(23,49)` and its arrival connector is
+   immediately to the right at `(24,49)`, just north of North Castle's `(23,52)`
+   position in West Hyrule. A single mountain tile is directly above each
+   connector. Travel clockwise by walking left from the arrival connector;
+   walking back into the arrival connector returns to the previous continent.
+
+Only enemies are shuffled in test mode; items and locations are not randomly shuffled,
+and the connector loop is fixed independently of the seed.
 All six crystals are already placed so the Great Palace barrier is open, but
 palaces do not turn to stone. This is a diagnostic ROM, not a progression seed;
 the adventure-completability checker is intentionally not run. Generate another
 seed to test different enemy replacements on the same hubs. Normal adventure
-generation does not receive the hub, starting-stat or container patches.
+generation does not receive the hub, test starting-stat or test container patches.
 
 Enemy and hub unit tests use synthetic data. The optional `Z2_TEST_ROM` suite
 also checks enemy-only byte boundaries across multiple seeds, deterministic
@@ -203,15 +214,14 @@ palace item and to complete the palace (crystal statue, or Thunderbird in the Gr
 
 ### Palace logic in the randomizer
 
-The **Palace logic** option on the home page chooses where palace requirements come from:
+Palace requirements are always **derived from ROM** in the web randomizer; there is no separate selector.
+The analysis starts as soon as a ROM is loaded. Randomizing waits for it to
+finish, then `applyDerivedPalaceRequirements` replaces each palace's `itemRequirements` and
+`completionRequirements` in a copy of the location meta. It uses the guaranteed requirements and keeps the meta
+literals the traversal cannot see. A palace falls back to the hand-written meta if its analysis fails, has
+warnings, or cannot reach its item or completion. Fallbacks are logged to the console.
 
-- **Derived from ROM** (default): the analysis starts as soon as a ROM is loaded. Randomizing waits for it to
-  finish, then `applyDerivedPalaceRequirements` replaces each palace's `itemRequirements` and
-  `completionRequirements` in a copy of the location meta. It uses the guaranteed requirements and keeps the meta
-  literals the traversal cannot see. A palace falls back to the hand-written meta if its analysis fails, has
-  warnings, or cannot reach its item or completion. Fallbacks are logged to the console.
-- **Hand-written**: the static `z2-location.meta.js` requirements, as before. The command-line `randomize.js`
-  always uses these, because it has no parsed ROM.
+The command-line `randomize.js` still uses the hand-written requirements, because it has no parsed ROM.
 
 Derived requirements mix `&` and `|` in one entry (for example
 `"FAIRY & HANDY_GLOVE | HANDY_GLOVE & MAGIC_KEY"`). `&` binds tighter than `|`, and the randomizer places every
@@ -221,6 +231,7 @@ remedy in the alternative it picks.
 
 With derived palace logic, the **Palace keys** option (default **Shuffled**) moves keys and minor items (point
 bags, 1UPs) between the item spots of P1-P6. The code is in `src/lib/zelda2/Z2PalaceItems.js`.
+Shuffling palace rooms automatically selects and locks shuffled keys; with vanilla rooms, either key setting is available.
 
 - **Slots.** Every palace item is a collectable level object, and its item ID is one byte of the room's level
   data. Whether it is there at the start is the room screen's presence bit (the same bit that pre-opens a door on
@@ -291,8 +302,8 @@ shuffled palaces.
 ## Overworld generation
 
 When **Overworld** is set to Randomized, West Hyrule and East Hyrule are rebuilt by
-`src/lib/rando/OverworldGenerator.js`. Death Mountain and Maze Island are also generated unless
-**Death Mountain & Maze Island** is set to Vanilla. Two more settings control it:
+`src/lib/rando/OverworldGenerator.js`. Death Mountain and Maze Island are always generated alongside
+randomized overworlds, including legacy styles; there is no separate toggle. Two more settings control it:
 
 - **World style** sets the shape of the land:
   - **Continent**: one large landmass.
@@ -301,7 +312,8 @@ When **Overworld** is set to Randomized, West Hyrule and East Hyrule are rebuilt
   - **Lakes**: land broken up by inland lakes.
   - **Mountainous**: dense mountain ranges.
   - **Caldera**: a ring of land around a central lake.
-  - **Legacy cellular** and **Legacy islands** keep the old `TerrainGenerator.js` maps.
+  - **Legacy cellular** and **Legacy islands** keep the old `TerrainGenerator.js` maps for West and East,
+    with generated Death Mountain and Maze Island.
 - **Climate** sets the biome mix: Classic, Lush/Wetlands, Arid, Highlands, Swampland or Chaos. Climate is
   hidden for the legacy styles.
 
@@ -348,17 +360,55 @@ Making this work also needed two logic fixes in `Z2Randomizer.js`:
 - Item locations that failed earlier are rechecked whenever any new spell or ability is learned, not only when
   the magic level rises.
 
+## Continent connections
+
+**Continent connections > Shuffled (experimental)** changes which continents the
+raft, bridge and two cave passages connect. It keeps towns, palaces and ordinary
+caves on their existing continents. All four continents are connected, every
+transport is two-way, and the raft still requires the Raft item in both directions.
+The item solver uses the same connection plan that is written to the ROM.
+
+This mode requires the organic generator and generated Death Mountain/Maze Island.
+Selecting it enables those settings; choosing vanilla maps
+or a legacy world style restores vanilla connections. Incompatible combinations
+pasted through flags are rejected at generation rather than silently ignored.
+Both full-randomization presets include shuffled connections.
+
+The terrain generator adapts each continent's location inventory to its new
+connectors. Docks and bridges use sites beside water; a mountain-wall site may
+receive a small water landing without opening a new walkable route between zones.
+ADMIN map previews identify each connector's transport and destination.
+
+The ROM uses reserved location slots 40 (bridge), 41 (raft), 42 and 43 (caves)
+on each continent. Active endpoints carry the external-world bit and destination
+continent; unused connector slots are hidden. The native engine matches the same
+slot at the other end. Guarded patches select PRG banks and location/enemy pointer
+tables using the destination region, recognize the raft by slot rather than
+vanilla coordinates, and restrict the bridge music correction to the bridge slot.
+Vanilla-connection adventures do not receive these patches.
+
+Tests execute the short patched/native 6502 paths against a user-supplied US ROM
+for all 48 transport/direction combinations, check raft gating, preserve town/palace
+banks, and verify hub geometry and ROM round trips. Progression tests cover all
+36 style/climate combinations, including shuffled spells and starting loadouts.
+These checks do not replace playtesting travel and animations in a full emulator.
+
 ## Seed & flags
 
 Every option is stored in a short flags string, shown above the options as `SEED#FLAGS` (for example
 `777#1404000820012`). Copy it to share a seed. Pasting or typing one sets the seed and every option at once; a seed
 on its own keeps the current options. `src/lib/rando/Flags.js` defines the format:
 
-- The first hex digit is the format version, currently `1`.
+- The first hex digit is the format version, currently `2`. Version `1` strings
+  still load their original settings and default to vanilla continent connections.
 - The remaining digits are a bit stream. Each field is stored as its offset from the default, using the fewest bits
   that fit. Booleans take one bit, and starting items, spells and techniques are bit masks.
-- Trailing zero digits are dropped, so all-default flags are just `1`.
+- Trailing zero digits are dropped, so all-default flags are just `2`.
 - The value lists are part of the format. Adding, removing or reordering values needs a new version.
+- The UI groups settings as ROM mode, overworld generation, spells & monsters, and palaces.
+  Retired special-area and palace-logic fields remain in the format for compatibility, but pasted settings
+  use automatic special-area generation and ROM-derived palace logic. Shuffled rooms also force shuffled keys.
+  The displayed/copied flags reflect these effective settings after leaving the input.
 
 ## Starting inventory
 
@@ -378,7 +428,8 @@ With shuffled spells, a starting spell is set in the slot that now holds it.
 Two buttons at the top of **Options** set many options at once. They don't change the seed.
 
 - **Full randomization** turns on every randomization option (randomized overworld, generated Death Mountain
-  and Maze Island, shuffled spells, randomized monsters, derived palace logic, shuffled palace items and rooms).
+  and Maze Island, shuffled continent connections and spells, randomized monsters,
+  derived palace logic, shuffled palace items and rooms).
   It picks a random world style (legacy styles excluded) and climate, and resets the starting inventory.
 - **Chaos!** does the same, then also randomizes the starting attack, magic and life levels, heart and magic
   containers, and a random set of starting items, spells and sword techniques.

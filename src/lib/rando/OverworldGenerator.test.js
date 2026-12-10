@@ -3,6 +3,7 @@ import {
     decorateLocationTerrain,
     deriveConnectivity,
     generateOverworld,
+    generateSpecialAreas,
     MAP_RUN_BUDGET,
     MAP_WIDTH,
     MAP_Y_OFFSET,
@@ -145,6 +146,22 @@ describe("OverworldGenerator", () => {
         expect(maps[3]).toBe(vanillaMap[3]);
         continentNodes(template, 1).forEach(([name, node]) => expect(node).toBe(vanillaTemplate[name]));
         expect(generateOverworld(5).maps[0]).toEqual(maps[0]);
+    });
+
+    test("special-area generation preserves an existing main-continent template for legacy styles", () => {
+        const sourceTemplate = Object.fromEntries(Object.entries(vanillaTemplate).map(([name, node]) =>
+            [name, node.continent % 2 === 0 ? {...node, x: node.x + 1} : node]));
+        const { maps, template } = generateSpecialAreas(5, { sourceTemplate });
+        const organic = generateOverworld(5);
+        [0, 2].forEach(continent => {
+            expect(maps[continent]).toBe(vanillaMap[continent]);
+            continentNodes(sourceTemplate, continent).forEach(([name, node]) => expect(template[name]).toBe(node));
+        });
+        [1, 3].forEach(continent => {
+            expect(maps[continent]).toEqual(organic.maps[continent]);
+            expect(maps[continent]).not.toEqual(vanillaMap[continent]);
+            expect(continentNodes(template, continent)).toEqual(continentNodes(organic.template, continent));
+        });
     });
 
     test.each(cases)("%s / %s randomizes into a completable seed", (style, climate, seed) => {

@@ -20,6 +20,7 @@ export const fullRandomizationFlags = (random = Math.random) => ({
     palaceLogic: "DERIVED",
     palaceItems: "SHUFFLED",
     palaceRooms: "SHUFFLED",
+    continentConnections: "SHUFFLED",
 });
 
 /** Full randomization plus a random starting level, containers, items, spells and techniques. */

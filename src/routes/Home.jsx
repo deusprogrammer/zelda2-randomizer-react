@@ -13,11 +13,12 @@ import KeyValueTable from "../components/KeyValueTable";
 import FileSaver from "file-saver";
 import { Z2Randomizer } from "../lib/rando/Z2Randomizer";
 import { TerrainGenerator } from "../lib/rando/TerrainGenerator";
-import { decorateLocationTerrain, generateOverworld, OVERWORLD_CLIMATES, OVERWORLD_STYLES } from "../lib/rando/OverworldGenerator";
+import { decorateLocationTerrain, generateOverworld, generateSpecialAreas, OVERWORLD_CLIMATES, OVERWORLD_STYLES } from "../lib/rando/OverworldGenerator";
 import { applySpellShuffle, describeSpellShuffle, shuffleSpells, SPELL_ORDER_ATTEMPTS, writeSpellShuffle } from "../lib/rando/SpellShuffle";
-import { DEFAULT_FLAGS, formatSeedAndFlags, parseSeedAndFlags, START_ABILITIES, START_ITEMS, START_SPELLS } from "../lib/rando/Flags";
+import { DEFAULT_FLAGS, formatSeedAndFlags, normalizeRandomizerOptions, parseSeedAndFlags, START_ABILITIES, START_ITEMS, START_SPELLS } from "../lib/rando/Flags";
 import { startingInventoryFromFlags, writeStartingLoadout } from "../lib/rando/StartingLoadout";
 import { chaosFlags, fullRandomizationFlags } from "../lib/rando/Presets";
+import { applyContinentConnections, decorateConnectionSites, prepareConnectionSites, shuffleContinentConnections } from "../lib/rando/ContinentConnections";
 
 import z2LocationMeta from "../lib/zelda2/templates/z2-location.meta";
 import z2VanillaTemplate from "../lib/zelda2/templates/z2-vanilla.template";
@@ -130,11 +131,15 @@ const Home = () => {
       toast.error("Use an integer seed between 0 and 4294967295.");
       return;
     }
+    if (options.purpose !== "ENEMY_TEST" && options.continentConnections === "SHUFFLED" &&
+        (options.overworld !== "RANDOMIZED" || options.overworldStyle.startsWith("LEGACY_"))) {
+      toast.error("Shuffled continent connections require generated maps for all four continents and a non-legacy world style.");
+      return;
+    }
     setGenerating(true);
     const adventure = options.purpose !== "ENEMY_TEST";
-    const derivedLogic = adventure && options.palaceLogic === "DERIVED";
-    const shufflePalaceItems = derivedLogic && options.palaceItems === "SHUFFLED";
-    const shufflePalaceRooms = derivedLogic && options.palaceRooms === "SHUFFLED";
+    const shufflePalaceItems = adventure && (options.palaceItems === "SHUFFLED" || options.palaceRooms === "SHUFFLED");
+    const shufflePalaceRooms = adventure && options.palaceRooms === "SHUFFLED";
     const generate = ({ locationMeta, fallbacks, palaceItems = null, layoutFallbacks = {}, roomFallbacks = {} }) => new Promise((resolve, reject) => {
       Object.entries(fallbacks).forEach(([palace, reason]) =>
         console.warn(`${palace} uses the hand-written requirements: ${reason}`));
@@ -163,8 +168,9 @@ const Home = () => {
           // Generated overworlds and shuffled spells occasionally leave the item logic without a way forward, so
           // those retry with a derived terrain seed and the next spell order. The result stays deterministic for the seed.
           const shuffledSpells = options.spells === "SHUFFLED";
-          const OVERWORLD_ATTEMPTS = shuffledSpells ? SPELL_ORDER_ATTEMPTS : options.overworld === "RANDOMIZED" ? 5 : 1;
-          let template, maps, randomizer, graph, attemptMeta, spellOrder = null;
+          const shuffleConnections = options.continentConnections === "SHUFFLED";
+          const OVERWORLD_ATTEMPTS = shuffledSpells || shuffleConnections ? SPELL_ORDER_ATTEMPTS : options.overworld === "RANDOMIZED" ? 5 : 1;
+          let template, maps, randomizer, graph, attemptMeta, spellOrder = null, continentConnections = null, completionResult = null;
           for (let attempt = 0; attempt < OVERWORLD_ATTEMPTS; attempt++) {
             const terrainSeed = (newSeed + attempt * 0x9e3779b1) >>> 0;
             try {
@@ -172,23 +178,37 @@ const Home = () => {
               maps = z2VanillaMap;
               spellOrder = shuffledSpells ? shuffleSpells(newSeed, attempt) : null;
               attemptMeta = spellOrder ? applySpellShuffle(locationMeta, spellOrder) : locationMeta;
+              if (shuffleConnections) {
+                continentConnections = shuffleContinentConnections(terrainSeed);
+                ({ template, locationMeta: attemptMeta } = applyContinentConnections(attemptMeta, continentConnections));
+              }
               if (options.overworld === "RANDOMIZED") {
                 if (options.overworldStyle.startsWith("LEGACY_")) {
                   ({ template, maps } = new TerrainGenerator(terrainSeed).generateContinents(
                     options.overworldStyle === "LEGACY_ISLANDS" ? "islands" : "cellular"
                   ));
+                  const special = generateSpecialAreas(terrainSeed, { sourceTemplate: template });
+                  template = special.template;
+                  maps[1] = special.maps[1];
+                  maps[3] = special.maps[3];
                 } else {
                   ({ template, maps } = generateOverworld(terrainSeed, {
                     style: options.overworldStyle,
                     climate: options.overworldClimate,
-                    specialAreas: options.specialAreas === "GENERATED",
+                    sourceTemplate: template,
                   }));
+                  if (continentConnections) prepareConnectionSites(template, maps);
                 }
               }
               randomizer = new Z2Randomizer(template, attemptMeta, originalLevels, newSeed, {
                 startingInventory: startingInventoryFromFlags(options),
               });
               graph = randomizer.randomizeLocationsAndItems();
+              if (continentConnections) {
+                completionResult = randomizer.testRandomizedROM();
+                if (!completionResult.success) throw new Error("Shuffled continent connections left progression blocked.");
+                decorateConnectionSites(maps, graph, continentConnections);
+              }
               break;
             } catch (error) {
               if (attempt === OVERWORLD_ATTEMPTS - 1) throw error;
@@ -210,7 +230,7 @@ const Home = () => {
           }
 
           // Patch ROM
-          let patchedRom = rom.patchRom(graph, maps, levelData, palaceItems);
+          let patchedRom = rom.patchRom(graph, maps, levelData, palaceItems, continentConnections);
           if (spellOrder) writeSpellShuffle(patchedRom, spellOrder);
           writeStartingLoadout(patchedRom, options, spellOrder);
 
@@ -221,7 +241,7 @@ const Home = () => {
 
           // Automatically test ROM completability
           try {
-            const testResult = randomizer.testRandomizedROM();
+            const testResult = completionResult ?? randomizer.testRandomizedROM();
             setCompletionStatus(testResult);
             setWalkthrough(testResult.walkthrough);
           } catch (error) {
@@ -242,12 +262,12 @@ const Home = () => {
       }, 500);
     });
     toast.promise(
-      (derivedLogic
+      (adventure
         ? derivePalaceLogic(cleanRom, z2LocationMeta, { shuffleItems: shufflePalaceItems, shuffleRooms: shufflePalaceRooms, seed: newSeed }).then(generate)
         : generate({ locationMeta: z2LocationMeta, fallbacks: {} })
       ).finally(() => setGenerating(false)),
       {
-        pending: derivedLogic && !getPalaceAnalysis(cleanRom).finished
+        pending: adventure && !getPalaceAnalysis(cleanRom).finished
           ? "Finishing palace analysis, then randomizing..."
           : "Randomizing ROM...",
         success:
@@ -282,7 +302,14 @@ const Home = () => {
   const setOption = (field, value) => {
     let optionsCopy = { ...options };
     optionsCopy[field] = value;
-    setOptions(optionsCopy);
+    if (field === "continentConnections" && value === "SHUFFLED") {
+      optionsCopy.overworld = "RANDOMIZED";
+      if (optionsCopy.overworldStyle.startsWith("LEGACY_")) optionsCopy.overworldStyle = "CONTINENT";
+    } else if ((field === "overworld" && value === "VANILLA") ||
+        (field === "overworldStyle" && value.startsWith("LEGACY_"))) {
+      optionsCopy.continentConnections = "VANILLA";
+    }
+    setOptions(normalizeRandomizerOptions(optionsCopy));
   };
 
   const toggleSetOption = (field, values, value) => {
@@ -291,7 +318,7 @@ const Home = () => {
   };
 
   const applyPreset = (flags, name) => {
-    setOptions(flags);
+    setOptions(normalizeRandomizerOptions(flags));
     setSeedAndFlagsDraft(null);
     setSeedAndFlagsError(null);
     toast.success(`${name}: ${flags.overworldStyle.toLowerCase()} world, ${flags.overworldClimate.toLowerCase()} climate.`);
@@ -304,7 +331,7 @@ const Home = () => {
     try {
       const parsed = parseSeedAndFlags(value);
       setSeed(parsed.seed);
-      if (parsed.flags) setOptions(parsed.flags);
+      if (parsed.flags) setOptions(normalizeRandomizerOptions(parsed.flags));
       setSeedAndFlagsError(null);
     } catch (error) {
       setSeedAndFlagsError(error.message);
@@ -316,15 +343,13 @@ const Home = () => {
       <div className="home-page">
         <section className="hero">
           <div className="hero-copy">
-            <p className="eyebrow">THE ADVENTURE, REIMAGINED</p>
-            <h1>Return to Hyrule.<br /><span>Leave the familiar behind.</span></h1>
-            <p>Shuffle the world, discover new paths, and set out on a seed that is uniquely yours. Your next Zelda II adventure starts here.</p>
-            <div className="feature-tags"><span>Seeded adventures</span><span>New terrain</span><span>ROM-powered maps</span></div>
+            <h1>Zelda II Randomizer</h1>
+            <p>Randomize maps, items, enemies, spells and palaces using your own ROM. Share a seed and flags to reproduce the same settings.</p>
+            <div className="feature-tags"><span>Seeded randomization</span><span>Generated maps</span><span>ROM map previews</span></div>
           </div>
           <div className="upload-panel">
-            <p className="eyebrow">01 / BEGIN YOUR QUEST</p>
-            <h2>Bring your own ROM</h2>
-            <p>Select your US Zelda II ROM to unlock the randomizer.</p>
+            <h2>Load a ROM</h2>
+            <p>Select your US Zelda II ROM to configure the randomizer.</p>
             <label htmlFor="rom-file" className="file-label">Choose a ROM file</label>
             <input id="rom-file" type="file" accept=".nes" onChange={onFileLoad} />
             <p className="privacy-note">Processed on your device. Your ROM is never uploaded. Map graphics are extracted directly from your file.</p>
@@ -354,6 +379,7 @@ const Home = () => {
             <li>Town spell shuffling</li>
             <li>Starting inventory and shareable seed &amp; flags strings</li>
             <li>Full randomization and Chaos! presets</li>
+            <li>Shuffled continent connections (experimental)</li>
           </ul>
           <h2>Coming Soon</h2>
           <ul>
@@ -392,9 +418,8 @@ const Home = () => {
     return (
       <div className="home-page">
         <div className="page-heading">
-          <p className="eyebrow">YOUR NEXT ADVENTURE</p>
-          <h1>Forge a new journey</h1>
-          <p>Choose your world, set your seed, and make Hyrule unfamiliar again.</p>
+          <h1>Randomizer settings</h1>
+          <p>Set the seed and options, then generate and download your randomized ROM.</p>
         </div>
         <h3>Data</h3>
         <KeyValueTable
@@ -450,10 +475,8 @@ const Home = () => {
             </button>
             <span className="map-hint">Presets change the options only; the seed stays the same.</span>
           </div>
-          <div
-            className="settings-grid"
-          >
-            <div>
+          <div className="settings-sections">
+            <div className="settings-mode">
               <label htmlFor="purpose-option">ROM mode</label>
               <select id="purpose-option" value={options.purpose} disabled={generating}
                 onChange={({ target: { value } }) => setOption("purpose", value)}>
@@ -461,149 +484,137 @@ const Home = () => {
                 <option value="ENEMY_TEST">Enemy test hubs</option>
               </select>
             </div>
-            <div>
-              <label htmlFor="overworld-option">Overworld</label>
-              <select
-                id="overworld-option"
-                disabled={generating || options.purpose === "ENEMY_TEST"}
-                value={options.purpose === "ENEMY_TEST" ? "TEST_HUBS" : options.overworld}
-                onChange={({ target: { value } }) => {
-                  setOption("overworld", value);
-                }}
-              >
-                <option value="VANILLA">Vanilla</option>
-                <option value="RANDOMIZED">Randomized</option>
-                {options.purpose === "ENEMY_TEST" && <option value="TEST_HUBS">Compact test hubs</option>}
-              </select>
-            </div>
-            {options.purpose !== "ENEMY_TEST" && options.overworld === "RANDOMIZED" && (
-              <div>
-                <label htmlFor="overworld-style-option">World style</label>
-                <select
-                  id="overworld-style-option"
-                  disabled={generating}
-                  value={options.overworldStyle}
-                  onChange={({ target: { value } }) => {
-                    setOption("overworldStyle", value);
-                  }}
-                >
-                  {Object.entries(OVERWORLD_STYLES).map(([value, label]) =>
-                    <option key={value} value={value}>{label}</option>)}
-                  <option value="LEGACY_CELLULAR">Legacy Cellular</option>
-                  <option value="LEGACY_ISLANDS">Legacy Islands</option>
-                </select>
+            <fieldset className="settings-group">
+              <legend>Overworld generation</legend>
+              <div className="settings-grid">
+                <div>
+                  <label htmlFor="overworld-option">Overworld</label>
+                  <select
+                    id="overworld-option"
+                    disabled={generating || options.purpose === "ENEMY_TEST"}
+                    value={options.purpose === "ENEMY_TEST" ? "TEST_HUBS" : options.overworld}
+                    onChange={({ target: { value } }) => setOption("overworld", value)}
+                  >
+                    <option value="VANILLA">Vanilla</option>
+                    <option value="RANDOMIZED">Randomized</option>
+                    {options.purpose === "ENEMY_TEST" && <option value="TEST_HUBS">Compact test hubs</option>}
+                  </select>
+                </div>
+                {options.purpose !== "ENEMY_TEST" && options.overworld === "RANDOMIZED" && (
+                  <div>
+                    <label htmlFor="overworld-style-option">World style</label>
+                    <select
+                      id="overworld-style-option"
+                      disabled={generating}
+                      value={options.overworldStyle}
+                      onChange={({ target: { value } }) => setOption("overworldStyle", value)}
+                    >
+                      {Object.entries(OVERWORLD_STYLES).map(([value, label]) =>
+                        <option key={value} value={value}>{label}</option>)}
+                      <option value="LEGACY_CELLULAR">Legacy Cellular</option>
+                      <option value="LEGACY_ISLANDS">Legacy Islands</option>
+                    </select>
+                  </div>
+                )}
+                {options.purpose !== "ENEMY_TEST" && options.overworld === "RANDOMIZED" &&
+                  !options.overworldStyle.startsWith("LEGACY_") && (
+                  <div>
+                    <label htmlFor="overworld-climate-option">Climate</label>
+                    <select
+                      id="overworld-climate-option"
+                      disabled={generating}
+                      value={options.overworldClimate}
+                      onChange={({ target: { value } }) => setOption("overworldClimate", value)}
+                    >
+                      {Object.entries(OVERWORLD_CLIMATES).map(([value, label]) =>
+                        <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="continent-connections-option">Continent connections</label>
+                  <select id="continent-connections-option" disabled={generating || options.purpose === "ENEMY_TEST"}
+                    value={options.purpose === "ENEMY_TEST" ? "TEST_LOOP" : options.continentConnections}
+                    onChange={({ target: { value } }) => setOption("continentConnections", value)}>
+                    <option value="VANILLA">Vanilla</option>
+                    <option value="SHUFFLED">Shuffled (experimental)</option>
+                    {options.purpose === "ENEMY_TEST" && <option value="TEST_LOOP">Fixed connector test loop</option>}
+                  </select>
+                </div>
               </div>
-            )}
-            {options.purpose !== "ENEMY_TEST" && options.overworld === "RANDOMIZED" &&
-              !options.overworldStyle.startsWith("LEGACY_") && (
-              <div>
-                <label htmlFor="overworld-climate-option">Climate</label>
-                <select
-                  id="overworld-climate-option"
-                  disabled={generating}
-                  value={options.overworldClimate}
-                  onChange={({ target: { value } }) => {
-                    setOption("overworldClimate", value);
-                  }}
-                >
-                  {Object.entries(OVERWORLD_CLIMATES).map(([value, label]) =>
-                    <option key={value} value={value}>{label}</option>)}
-                </select>
+              <p className="map-hint">Randomized overworlds include Death Mountain and Maze Island.
+                Shuffled connections require a non-legacy world style.</p>
+            </fieldset>
+            <fieldset className="settings-group">
+              <legend>Spells &amp; monsters</legend>
+              <div className="settings-grid">
+                {options.purpose !== "ENEMY_TEST" && (
+                  <div>
+                    <label htmlFor="spells-option">Town spells</label>
+                    <select
+                      id="spells-option"
+                      disabled={generating}
+                      value={options.spells}
+                      onChange={({ target: { value } }) => setOption("spells", value)}
+                    >
+                      <option value="VANILLA">Vanilla</option>
+                      <option value="SHUFFLED">Shuffled</option>
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="monsters-option">Monsters</label>
+                  <select
+                    id="monsters-option"
+                    disabled={generating || options.purpose === "ENEMY_TEST"}
+                    value={options.purpose === "ENEMY_TEST" ? "RANDOMIZED" : options.monsters}
+                    onChange={({ target: { value } }) => setOption("monsters", value)}
+                  >
+                    <option value="VANILLA">Vanilla</option>
+                    <option value="RANDOMIZED">Randomized</option>
+                  </select>
+                </div>
               </div>
-            )}
-            {options.purpose !== "ENEMY_TEST" && options.overworld === "RANDOMIZED" &&
-              !options.overworldStyle.startsWith("LEGACY_") && (
-              <div>
-                <label htmlFor="special-areas-option">Death Mountain &amp; Maze Island</label>
-                <select
-                  id="special-areas-option"
-                  disabled={generating}
-                  value={options.specialAreas}
-                  onChange={({ target: { value } }) => setOption("specialAreas", value)}
-                >
-                  <option value="GENERATED">Generated</option>
-                  <option value="VANILLA">Vanilla</option>
-                </select>
-              </div>
-            )}
+            </fieldset>
             {options.purpose !== "ENEMY_TEST" && (
-              <div>
-                <label htmlFor="spells-option">Town spells</label>
-                <select
-                  id="spells-option"
-                  disabled={generating}
-                  value={options.spells}
-                  onChange={({ target: { value } }) => setOption("spells", value)}
-                >
-                  <option value="VANILLA">Vanilla</option>
-                  <option value="SHUFFLED">Shuffled</option>
-                </select>
-              </div>
-            )}
-            <div>
-              <label htmlFor="monsters-option">Monsters</label>
-              <select
-                id="monsters-option"
-                disabled={generating || options.purpose === "ENEMY_TEST"}
-                value={options.purpose === "ENEMY_TEST" ? "RANDOMIZED" : options.monsters}
-                onChange={({ target: { value } }) => {
-                  setOption("monsters", value);
-                }}
-              >
-                <option value="VANILLA">Vanilla</option>
-                <option value="RANDOMIZED">Randomized</option>
-              </select>
-            </div>
-            {options.purpose !== "ENEMY_TEST" && (
-              <div>
-                <label htmlFor="palace-logic-option">Palace logic</label>
-                <select
-                  id="palace-logic-option"
-                  disabled={generating}
-                  value={options.palaceLogic}
-                  onChange={({ target: { value } }) => setOption("palaceLogic", value)}
-                >
-                  <option value="DERIVED">Derived from ROM</option>
-                  <option value="META">Hand-written</option>
-                </select>
-                {options.palaceLogic === "DERIVED" && cleanRom && <PalaceAnalysisStatus rom={cleanRom} />}
-              </div>
-            )}
-            {options.purpose !== "ENEMY_TEST" && (
-              <div>
-                <label htmlFor="palace-items-option">Palace keys</label>
-                <select
-                  id="palace-items-option"
-                  disabled={generating || options.palaceLogic !== "DERIVED"}
-                  value={options.palaceLogic === "DERIVED" ? options.palaceItems : "VANILLA"}
-                  onChange={({ target: { value } }) => setOption("palaceItems", value)}
-                >
-                  <option value="VANILLA">Vanilla</option>
-                  <option value="SHUFFLED">Shuffled</option>
-                </select>
-                {options.palaceLogic !== "DERIVED" && <p className="map-hint">Shuffling keys needs derived palace logic.</p>}
-              </div>
-            )}
-            {options.purpose !== "ENEMY_TEST" && (
-              <div>
-                <label htmlFor="palace-rooms-option">Palace rooms</label>
-                <select
-                  id="palace-rooms-option"
-                  disabled={generating || options.palaceLogic !== "DERIVED"}
-                  value={options.palaceLogic === "DERIVED" ? options.palaceRooms : "VANILLA"}
-                  onChange={({ target: { value } }) => setOption("palaceRooms", value)}
-                >
-                  <option value="VANILLA">Vanilla</option>
-                  <option value="SHUFFLED">Shuffled (experimental)</option>
-                </select>
-                {options.palaceLogic === "DERIVED" && options.palaceRooms === "SHUFFLED" && <p className="map-hint">
+              <fieldset className="settings-group">
+                <legend>Palaces</legend>
+                <p className="map-hint">Palace logic is always derived from your ROM.</p>
+                {cleanRom && <PalaceAnalysisStatus rom={cleanRom} />}
+                <div className="settings-grid">
+                  <div>
+                    <label htmlFor="palace-rooms-option">Palace rooms</label>
+                    <select
+                      id="palace-rooms-option"
+                      disabled={generating}
+                      value={options.palaceRooms}
+                      onChange={({ target: { value } }) => setOption("palaceRooms", value)}
+                    >
+                      <option value="VANILLA">Vanilla</option>
+                      <option value="SHUFFLED">Shuffled (experimental)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="palace-items-option">Palace keys</label>
+                    <select
+                      id="palace-items-option"
+                      disabled={generating || options.palaceRooms === "SHUFFLED"}
+                      value={options.palaceItems}
+                      onChange={({ target: { value } }) => setOption("palaceItems", value)}
+                    >
+                      <option value="VANILLA">Vanilla</option>
+                      <option value="SHUFFLED">Shuffled</option>
+                    </select>
+                  </div>
+                </div>
+                {options.palaceRooms === "SHUFFLED" && <p className="map-hint">
                   Rooms are pooled between palaces sharing a map set (1/2/5, 3/4/6, Great Palace). Shuffled rooms
                   always get their keys placed anew.
                 </p>}
-              </div>
+              </fieldset>
             )}
             {options.purpose === "ENEMY_TEST" && <p className="map-hint">
-              Test only: four compact entrance hubs, original interiors and travel links, randomized enemies,
+              Test only: four compact entrance hubs, original interiors and local cave links, a fixed continent loop, randomized enemies,
               no item/location shuffle. New saves start at 8/8/8 with full containers, equipment, spells and
               sword techniques. All crystals are already placed, and container pickups cannot exceed eight.
               Use a fresh save file, not an existing save or save state.
@@ -682,15 +693,17 @@ const Home = () => {
           {testEntrances.length > 0 && <section aria-label="Enemy test guide">
             <h3>Enemy test ROM ready</h3>
             <p>Create a new emulator save. Link starts in North Castle; all entrances are spaced
-              three tiles apart around it. Use the raft for East Hyrule, the mountain caves for
-              Death Mountain, and the eastern bridge for Maze Island. Towns and protected objects/bosses
+              three tiles apart around it. The connectors just north of the castle form a two-way loop:
+              West (cave) to Death Mountain (raft) to East (bridge) to Maze Island (cave) to West.
+              On each map, the onward connector is directly left of the arrival connector. Each connector
+              has one mountain tile directly above it. Towns and protected objects/bosses
               are not shuffled. This is a testing ROM, not a progression-completable adventure.</p>
             {TEST_REGIONS.map((region, continent) => <details key={region}>
               <summary>{region} entrance guide</summary>
               <ul>{testEntrances.filter(entry => entry.continent === continent)
                 .sort((a, b) => a.y - b.y || a.x - b.x)
-                .map(({locationKey, x, y}) => <li key={locationKey}>
-                  {locationKey}: ({x}, {y})
+                .map(({locationKey, x, y, connector, transport, destination}) => <li key={locationKey}>
+                  {locationKey}: ({x}, {y}){connector && ` - ${transport.toLowerCase().replace("_", " ")} to ${TEST_REGIONS[destination]}`}
                 </li>)}</ul>
             </details>)}
           </section>}

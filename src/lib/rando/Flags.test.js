@@ -1,11 +1,24 @@
-import { DEFAULT_FLAGS, FLAG_FIELDS, decodeFlags, encodeFlags, formatSeedAndFlags, parseSeedAndFlags, START_ITEMS, START_SPELLS } from "./Flags";
+import { DEFAULT_FLAGS, FLAG_FIELDS, decodeFlags, encodeFlags, formatSeedAndFlags, normalizeRandomizerOptions, parseSeedAndFlags, START_ITEMS, START_SPELLS } from "./Flags";
 import { randomSeed } from "./util";
 
 describe("Flags", () => {
+    test("automatic options override retired flags without changing the legacy codec or unrelated settings", () => {
+        const flags = {
+            ...DEFAULT_FLAGS, overworld: "RANDOMIZED", specialAreas: "VANILLA", palaceLogic: "META",
+            palaceItems: "VANILLA", palaceRooms: "SHUFFLED", startItems: ["HAMMER"],
+        };
+        expect(decodeFlags(encodeFlags(flags))).toEqual(flags);
+        const normalized = normalizeRandomizerOptions(flags);
+        expect(normalized).toEqual({...flags, specialAreas: "GENERATED", palaceLogic: "DERIVED", palaceItems: "SHUFFLED"});
+        expect(normalizeRandomizerOptions(normalized)).toEqual(normalized);
+        expect(flags.specialAreas).toBe("VANILLA");
+        expect(normalizeRandomizerOptions({...flags, palaceRooms: "VANILLA"}).palaceItems).toBe("VANILLA");
+    });
+
     test("default flags are just the format version", () => {
-        expect(encodeFlags(DEFAULT_FLAGS)).toBe("1");
-        expect(decodeFlags("1")).toEqual(DEFAULT_FLAGS);
-        expect(formatSeedAndFlags(1234, DEFAULT_FLAGS)).toBe("1234#1");
+        expect(encodeFlags(DEFAULT_FLAGS)).toBe("2");
+        expect(decodeFlags("2")).toEqual(DEFAULT_FLAGS);
+        expect(formatSeedAndFlags(1234, DEFAULT_FLAGS)).toBe("1234#2");
     });
 
     test("every combination of values round trips", () => {
@@ -16,7 +29,7 @@ describe("Flags", () => {
                 ? field.set.filter(() => random() < 0.5)
                 : pick(field.values)]));
             const encoded = encodeFlags(flags);
-            expect(encoded).toMatch(/^1[0-9A-F]*$/);
+            expect(encoded).toMatch(/^2[0-9A-F]*$/);
             expect(decodeFlags(encoded)).toEqual(flags);
             expect(decodeFlags(encoded.toLowerCase())).toEqual(flags);
         }
@@ -27,7 +40,7 @@ describe("Flags", () => {
         const encoded = encodeFlags(everything);
         expect(encoded.length).toBeLessThanOrEqual(13);
         expect(decodeFlags(encoded).startItems).toEqual(START_ITEMS);
-        expect(encodeFlags({ ...DEFAULT_FLAGS, spells: "SHUFFLED" })).not.toBe("1");
+        expect(encodeFlags({ ...DEFAULT_FLAGS, spells: "SHUFFLED" })).not.toBe("2");
     });
 
     test("parses a seed with and without flags", () => {
@@ -39,11 +52,22 @@ describe("Flags", () => {
     test.each([
         ["abc#1", "whole number"],
         ["4294967296#1", "between 0 and"],
-        ["1#2", "Unsupported flags version"],
+        ["1#3", "Unsupported flags version"],
         ["1#1G", "hex"],
         ["1#1#1", "one #"],
         ["1#10000000000001", "too long"],
     ])("rejects %s", (text, message) => {
         expect(() => parseSeedAndFlags(text)).toThrow(message);
+    });
+
+    test("version 1 flags keep the original settings and vanilla continent connections", () => {
+        expect(decodeFlags("1")).toEqual(DEFAULT_FLAGS);
+        expect(parseSeedAndFlags("777#1404000820012")).toMatchObject({
+            seed: 777, flags: {
+                overworld: "RANDOMIZED", spells: "SHUFFLED", startHeartContainers: 6,
+                startItems: ["HAMMER"], startSpells: ["JUMP"], startAbilities: ["DOWNSTAB"],
+                continentConnections: "VANILLA",
+            },
+        });
     });
 });

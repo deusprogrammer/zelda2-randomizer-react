@@ -3,7 +3,7 @@ import { parse } from "../Z2Parser";
 import { ROM } from "./ROM";
 import { generateEnemyTestRom, createTestHubs } from "./EnemyTestRom";
 import { enemyLevelsFromRom, randomizeEnemyLevels } from "../zelda2/Z2Enemies";
-import { CONTINENT_EXIT_MAPPINGS } from "../zelda2/Z2MemoryMappings";
+import { connectionEndpoints, CONNECTOR_TYPES, LOCATION_TABLES, TEST_CONNECTIONS } from "../zelda2/Z2ContinentConnections";
 import { randomSeed } from "./util";
 
 const testRom = process.env.Z2_TEST_ROM ? test : test.skip;
@@ -48,7 +48,7 @@ testRom("enemy-only writes stay inside verified records across seeds, including 
     expect(readRom()).toEqual(original);
 });
 
-testRom("test ROM round-trips every hub and preserves room geometry, routing, CHR and original ROM bytes", () => {
+testRom("test ROM round-trips every hub and preserves room geometry, local routing, CHR and original ROM bytes", () => {
     const original = readRom();
     const before = original.slice();
     const source = parse(original);
@@ -65,21 +65,26 @@ testRom("test ROM round-trips every hub and preserves room geometry, routing, CH
     });
     expect(variations).toBeGreaterThan(300);
     const result = parse(rom);
+    LOCATION_TABLES.forEach((base, world) => CONNECTOR_TYPES.forEach(({slot}) => {
+        const active = connectionEndpoints(TEST_CONNECTIONS).some(endpoint => endpoint.world === world && endpoint.slot === slot);
+        expect(rom[base + slot] !== 0).toBe(active);
+    }));
     const {maps} = createTestHubs();
     result.overworld.forEach((world, continent) => {
         const tiles = world.spriteMap.flatMap(({length, type}) => Array(length + 1).fill(type));
         expect(tiles.slice(0, 4800)).toEqual(maps[continent]);
     });
-    entrances.forEach(({locationKey, continent, x, y}) => {
+    entrances.forEach(({locationKey, continent, x, y, connector, destination}) => {
         const location = result.overworld[continent].locations[locationKey];
         const previous = source.overworld[continent].locations[locationKey];
         expect(location).toMatchObject({x, y, passThrough: 0});
+        if (connector) {
+            const endpoint = connectionEndpoints(TEST_CONNECTIONS).find(e => e.key === locationKey);
+            expect(location).toMatchObject({external: 1, mapSet: 0, mapNumber: endpoint.slot, continent: destination});
+            return;
+        }
         ["mapNumber", "mapSet", "continent", "hPosEnt", "caveSeg", "rightEnt", "fallInto"].forEach(field =>
             expect(location[field]).toBe(previous[field]));
-        if (CONTINENT_EXIT_MAPPINGS[locationKey]) {
-            expect(rom[CONTINENT_EXIT_MAPPINGS[locationKey].x]).toBe(x);
-            expect(rom[CONTINENT_EXIT_MAPPINGS[locationKey].y]).toBe(y);
-        }
     });
     source.sideViewMaps.forEach((maps, set) => maps.forEach((level, number) => {
         const after = result.sideViewMaps[set][number];

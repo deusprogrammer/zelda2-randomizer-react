@@ -752,7 +752,7 @@ Abilities are combat moves, not spells.
 
 | Ability | Where Obtained |
 |---------|---------------|
-| `DOWNSTAB` | Learned in-game (Magic Cave) |
+| `DOWNSTAB` | Learned in-game (via NPC) |
 | `UPSTAB` | Learned in-game (via NPC) |
 
 ### The "Remedy" System
@@ -871,16 +871,22 @@ Text strings are terminated with `0xFF`. Each string has a fixed size; shorter r
 
 ## 17. Continent Exit (Cross-Continent Travel) Addresses
 
-These are RAM addresses (not file offsets) that store the X and Y coordinates of where the player lands when crossing between continents via rafts or bridges. The randomizer updates these when it moves the corresponding locations.
+These are ROM file offsets for vanilla raft/bridge coordinate constants. The
+randomizer updates them when moving endpoints with vanilla continent connections.
 
-| Location | X Address (RAM) | Y Address (RAM) |
+| Location | X file offset | Y file offset |
 |----------|----------------|----------------|
 | `RAFT_DOCK_W` | `0x538` | `0x53A` |
 | `RAFT_DOCK_E` | `0x539` | `0x53B` |
 | `MAZE_ISLAND_BRIDGE` | `0x565` | `0x567` |
 | `EAST_HYRULE_BRIDGE` | `0x564` | `0x566` |
 
-**Important:** These are **RAM addresses**, not file offsets. During gameplay the game reads destination X/Y from these addresses. The randomizer writes to these addresses directly (they resolve to locations within the standard PRG ROM mapping).
+Shuffled continent connections and test hubs instead use matching reserved
+location slots on the destination continent: 40 for the bridge, 41 for the raft,
+and 42/43 for the two caves. `Z2ContinentConnections.js` writes their destination
+bits and coordinates, hides unused slots, and patches destination bank/table
+selection and transport detection. The old coordinate constants do not drive
+those shuffled routes.
 
 ---
 

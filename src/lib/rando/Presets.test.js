@@ -12,6 +12,7 @@ test("full randomization turns every rando option on and resets the starting inv
         expect(flags).toMatchObject({
             purpose: "ADVENTURE", overworld: "RANDOMIZED", specialAreas: "GENERATED", spells: "SHUFFLED",
             monsters: "RANDOMIZED", palaceLogic: "DERIVED", palaceItems: "SHUFFLED", palaceRooms: "SHUFFLED",
+            continentConnections: "SHUFFLED",
             startItems: [], startSpells: [], startAbilities: [],
             startHeartContainers: DEFAULT_FLAGS.startHeartContainers,
         });

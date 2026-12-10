@@ -901,12 +901,12 @@ const areaRequirements = (connectivity, nodeAreas) => {
     return result;
 };
 
-const buildTemplate = (template, continent, nodeNames, placements, connectivity, sea, markCoast) => {
+const buildTemplate = (template, continent, nodeNames, placements, connectivity, sea, markCoast, sourceTemplate) => {
     const { group } = connectivity;
     const groupIndex = new Map();
     const hubs = new Map();
-    const caveNames = nodeNames.filter((name) => vanillaTemplate[name].type === "CAVE");
-    const otherNames = nodeNames.filter((name) => vanillaTemplate[name].type !== "CAVE");
+    const caveNames = nodeNames.filter((name) => sourceTemplate[name].type === "CAVE");
+    const otherNames = nodeNames.filter((name) => sourceTemplate[name].type !== "CAVE");
     const assignments = placements.map((p) => ({ ...p, name: p.isCave ? caveNames.shift() || otherNames.shift() : otherNames.shift() || caveNames.shift() }));
 
     assignments.forEach(({ cell, area, isCave, name }) => {
@@ -915,7 +915,7 @@ const buildTemplate = (template, continent, nodeNames, placements, connectivity,
         const x = cell % MAP_WIDTH, y = (cell / MAP_WIDTH) | 0;
         const coast = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
             .some(([dx, dy]) => inBounds(x + dx, y + dy) && sea[idx(x + dx, y + dy)]);
-        const base = vanillaTemplate[name];
+        const base = sourceTemplate[name];
         template[name] = {
             locationKey: base.locationKey,
             type: isCave ? "CAVE" : (base.type === "CAVE" ? "ANY" : base.type),
@@ -1043,15 +1043,15 @@ const DM_FLOORS = {
     CHAOS: { ROAD: 2, DESERT: 1, FOREST: 1, SWAMP: 1, CEMETARY: 1, LAVA: 1.5 },
 };
 
-const continentNodeNames = (continent) => Object.keys(vanillaTemplate)
-    .filter((name) => vanillaTemplate[name].continent === continent)
+const continentNodeNames = (continent, sourceTemplate = vanillaTemplate) => Object.keys(sourceTemplate)
+    .filter((name) => sourceTemplate[name].continent === continent)
     .sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
 
 // Node counts of the vanilla isolation zones. Reusing them keeps the randomizer's cave linking as reliable as vanilla.
-const vanillaZoneSizes = (continent) => {
+const vanillaZoneSizes = (continent, sourceTemplate) => {
     const counts = new Map();
-    continentNodeNames(continent).forEach((name) => {
-        const group = vanillaTemplate[name].isolationGroup;
+    continentNodeNames(continent, sourceTemplate).forEach((name) => {
+        const group = sourceTemplate[name].isolationGroup;
         counts.set(group, (counts.get(group) || 0) + 1);
     });
     return [...counts.values()];
@@ -1246,11 +1246,11 @@ const generateMazeIslandMap = (random, noise, nodeCount) => {
 };
 
 // Template entries for a continent whose zones are joined only by caves or not at all.
-const buildZoneTemplate = (template, continent, nodeNames, placements) => {
+const buildZoneTemplate = (template, continent, nodeNames, placements, sourceTemplate) => {
     const hubs = new Map();
     placements.forEach(({ cell, zone, isCave, coast }, n) => {
         const name = nodeNames[n];
-        const base = vanillaTemplate[name];
+        const base = sourceTemplate[name];
         template[name] = {
             locationKey: base.locationKey,
             type: base.type,
@@ -1270,12 +1270,12 @@ const buildZoneTemplate = (template, continent, nodeNames, placements) => {
     });
 };
 
-const generateSpecialContinent = (random, continent, climateName) => {
-    const nodeNames = continentNodeNames(continent);
+const generateSpecialContinent = (random, continent, climateName, sourceTemplate) => {
+    const nodeNames = continentNodeNames(continent, sourceTemplate);
     for (let attempt = 0; attempt < 20; attempt++) {
         const noise = makeNoise(random);
         const result = continent === DEATH_MOUNTAIN
-            ? generateDeathMountainMap(random, noise, climateName, vanillaZoneSizes(continent))
+            ? generateDeathMountainMap(random, noise, climateName, vanillaZoneSizes(continent, sourceTemplate))
             : generateMazeIslandMap(random, noise, nodeNames.length);
         if (!result || result.placements.length !== nodeNames.length) continue;
         const runLimit = MAP_RUN_BUDGET - RUN_MARGIN - nodeNames.length * 2;
@@ -1286,25 +1286,46 @@ const generateSpecialContinent = (random, continent, climateName) => {
     throw new Error(`Could not generate ${continent === DEATH_MOUNTAIN ? "Death Mountain" : "Maze Island"}`);
 };
 
+export const generateSpecialAreas = (seed, { climate = "CLASSIC", sourceTemplate = vanillaTemplate } = {}) => {
+    if (!CLIMATES[climate]) throw new Error(`Unknown overworld climate ${climate}`);
+    const template = { ...sourceTemplate };
+    const maps = [...vanillaMap];
+    const continents = [{}, {}, {}, {}];
+    const specialRandom = new Random((seed ^ 0x0d3a2e) >>> 0);
+    [DEATH_MOUNTAIN, MAZE_ISLAND].forEach((continent) => {
+        const { tiles, placements, nodeNames, runs, zoneCount } = generateSpecialContinent(specialRandom, continent, climate, sourceTemplate);
+        buildZoneTemplate(template, continent, nodeNames, placements, sourceTemplate);
+        maps[continent] = Array.from(tiles);
+        continents[continent] = {
+            mapBlocks: maps[continent],
+            groupCount: zoneCount,
+            runs,
+            textDump: textDump(tiles, placements),
+        };
+    });
+    return { maps, template, continents };
+};
+
 /**
  * Generate West and East Hyrule, and optionally Death Mountain and Maze Island (otherwise they stay vanilla).
  * @param {number} seed
- * @param {{style?: string, climate?: string, gates?: string[], specialAreas?: boolean}} options
+ * @param {{style?: string, climate?: string, gates?: string[], specialAreas?: boolean, sourceTemplate?: Object}} options
  * @returns {{maps: number[][], template: Object, continents: Object[]}}
  */
-export const generateOverworld = (seed, { style = "CONTINENT", climate = "CLASSIC", gates = Object.keys(OVERWORLD_GATES), specialAreas = true } = {}) => {
+export const generateOverworld = (seed, { style = "CONTINENT", climate = "CLASSIC", gates = Object.keys(OVERWORLD_GATES), specialAreas = true, sourceTemplate = vanillaTemplate } = {}) => {
     if (!STYLES[style]) throw new Error(`Unknown overworld style ${style}`);
     if (!CLIMATES[climate]) throw new Error(`Unknown overworld climate ${climate}`);
     const random = new Random(seed);
-    const template = { ...vanillaTemplate };
-    const maps = [...vanillaMap];
-    const continents = [{}, {}, {}, {}];
+    // Independent RNG streams keep the main continents unchanged by special-area generation.
+    const { template, maps, continents } = specialAreas
+        ? generateSpecialAreas(seed, { climate, sourceTemplate })
+        : { template: { ...sourceTemplate }, maps: [...vanillaMap], continents: [{}, {}, {}, {}] };
 
     [0, 2].forEach((continent) => {
-        const nodeNames = Object.keys(vanillaTemplate)
-            .filter((name) => vanillaTemplate[name].continent === continent)
+        const nodeNames = Object.keys(sourceTemplate)
+            .filter((name) => sourceTemplate[name].continent === continent)
             .sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
-        const caveCount = nodeNames.filter((name) => vanillaTemplate[name].type === "CAVE").length;
+        const caveCount = nodeNames.filter((name) => sourceTemplate[name].type === "CAVE").length;
         let result;
         for (let attempt = 0; attempt < 12; attempt++) {
             result = generateContinentMap(random, continent, style, climate, gates, nodeNames, caveCount);
@@ -1315,7 +1336,7 @@ export const generateOverworld = (seed, { style = "CONTINENT", climate = "CLASSI
 
         const { tiles, connectivity, placements, caves } = result;
         const sea = seaMask(tiles);
-        const { links } = buildTemplate(template, continent, nodeNames, placements, connectivity, sea, gates.includes("DOCK"));
+        const { links } = buildTemplate(template, continent, nodeNames, placements, connectivity, sea, gates.includes("DOCK"), sourceTemplate);
         const terrain = terrainCells(tiles, connectivity);
         maps[continent] = Array.from(tiles);
         continents[continent] = {
@@ -1331,21 +1352,6 @@ export const generateOverworld = (seed, { style = "CONTINENT", climate = "CLASSI
         };
     });
 
-    if (specialAreas) {
-        // A separate stream keeps West and East Hyrule identical whether or not these are generated.
-        const specialRandom = new Random((seed ^ 0x0d3a2e) >>> 0);
-        [DEATH_MOUNTAIN, MAZE_ISLAND].forEach((continent) => {
-            const { tiles, placements, nodeNames, runs, zoneCount } = generateSpecialContinent(specialRandom, continent, climate);
-            buildZoneTemplate(template, continent, nodeNames, placements);
-            maps[continent] = Array.from(tiles);
-            continents[continent] = {
-                mapBlocks: maps[continent],
-                groupCount: zoneCount,
-                runs,
-                textDump: textDump(tiles, placements),
-            };
-        });
-    }
     return { maps, template, continents };
 };
 

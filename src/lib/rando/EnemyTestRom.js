@@ -2,30 +2,33 @@ import { ROM } from "./ROM";
 import { randomSeed } from "./util";
 import { enemyLevelsFromRom, randomizeEnemyLevels } from "../zelda2/Z2Enemies";
 import { enemyTerrainFromRom } from "../zelda2/Z2EnemyTerrain";
-import template from "../zelda2/templates/z2-vanilla.template";
 import locationMetadata from "../zelda2/templates/z2-location.meta";
 import { OVERWORLD_SPRITE_MAPPING } from "../zelda2/Z2MemoryMappings";
+import { connectionEndpoints, TEST_CONNECTIONS, writeContinentConnections } from "../zelda2/Z2ContinentConnections";
+import { applyContinentConnections } from "./ContinentConnections";
 
 export const TEST_REGIONS = ["West Hyrule", "Death Mountain", "East Hyrule", "Maze Island"];
-const TRAVEL_SPOTS = {
-    RAFT_DOCK_W: [20, 70],
-    RAFT_DOCK_E: [47, 70],
-    MAZE_ISLAND_BRIDGE: [47, 73],
-    EAST_HYRULE_BRIDGE: [20, 73]
-};
-
 export const createTestHubs = () => {
+    const { template: hubTemplate, locationMeta } = applyContinentConnections(locationMetadata, TEST_CONNECTIONS);
+    const endpoints = connectionEndpoints(TEST_CONNECTIONS);
     const counts = [0, 0, 0, 0];
-    const entrances = Object.values(template).map(({locationKey, continent}) => {
-        const index = counts[continent]++;
-        const [x, y] = TRAVEL_SPOTS[locationKey] || [23 + (index % 8) * 3, 52 + Math.floor(index / 8) * 3];
-        return {locationKey, continent, x, y};
+    const entrances = Object.values(hubTemplate).map(({locationKey, continent}) => {
+        const endpoint = endpoints.find(entry => entry.key === locationKey);
+        const index = endpoint ? 0 : counts[continent]++;
+        const onward = endpoint && endpoint.destination === (continent + 1) % 4;
+        const [x, y] = endpoint ? [onward ? 23 : 24, 49] : [23 + (index % 8) * 3, 52 + Math.floor(index / 8) * 3];
+        return {locationKey, continent, x, y, ...(endpoint ? {
+            connector: true, transport: endpoint.kind, destination: endpoint.destination,
+        } : {})};
     });
     const maps = TEST_REGIONS.map(() => Array(64 * 75).fill(OVERWORLD_SPRITE_MAPPING.PATH));
     entrances.forEach(({locationKey, continent, x, y}) => {
-        const type = OVERWORLD_SPRITE_MAPPING[locationMetadata[locationKey].type];
+        const type = OVERWORLD_SPRITE_MAPPING[locationMeta[locationKey].type];
         if (type === undefined) throw new Error(`Unknown test entrance terrain: ${locationKey}`);
         maps[continent][(y - 30) * 64 + x] = type;
+        if (locationMeta[locationKey].connector) {
+            maps[continent][(y - 31) * 64 + x] = OVERWORLD_SPRITE_MAPPING.MOUNTAIN;
+        }
     });
     return {entrances, maps};
 };
@@ -67,7 +70,8 @@ export const generateEnemyTestRom = (cleanRom, seed) => {
     writer.upAController();
     // Hide dormant/non-template slots so they cannot intercept a relocated entrance.
     [0x462f, 0x610c, 0x862f, 0xa10c].forEach(base => writer.writeBytesToROM(base, Array(63).fill(0)));
-    entrances.forEach(({locationKey, continent, x, y}) => {
+    entrances.forEach(({locationKey, continent, x, y, connector}) => {
+        if (connector) return;
         const location = writer.romData.overworld[continent].locations[locationKey];
         if (!location) throw new Error(`Missing test entrance: ${locationKey}`);
         location.x = x;
@@ -78,8 +82,8 @@ export const generateEnemyTestRom = (cleanRom, seed) => {
             location.external = 1;
             writer.writeFieldToROM(location, "external");
         }
-        writer.correctContinentExitLocations(locationKey, x, y);
     });
+    writeContinentConnections(writer.rom, TEST_CONNECTIONS, entrances);
     writer.writeMaps(maps);
     writer.patchEnemies(levels);
     return {rom: writer.rom, entrances};

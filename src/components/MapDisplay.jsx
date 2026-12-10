@@ -35,13 +35,19 @@ export default function MapDisplay({ maps, overworld: { locations, spriteMap, wo
                 else if (mapSet === 1 || mapSet === 2) mapSet = 4;
                 else if (mapSet > 2) mapSet += 2;
             }
-            const locationName = location?.locationKey || location?.id || name;
+            const locationName = location?.connector
+                ? `${location.transport.toLowerCase().replace("_", " ")} to ${location.destinationName}`
+                : location?.locationKey || location?.id || name;
             const select = () => setSelectedSquare({
                 id: location?.id || "", name: locationName, x, y: y + 30,
                 isolationZone: terrainCells?.[y]?.[x]?.isolationZone || 0,
-                items: location ? explore(maps, mapSet, location.mapNumber) : []
+                items: location && !location.connector ? explore(maps, mapSet, location.mapNumber) : []
             });
             const openLocation = () => {
+                if (location.connector) {
+                    select();
+                    return;
+                }
                 const palace = location.locationKey || location.id;
                 const query = /^P[1-6]$/.test(palace) ? `?palace=${palace}` : "";
                 navigate(`${process.env.PUBLIC_URL}/maps/${mapSet}/${location.mapNumber}${query}`);

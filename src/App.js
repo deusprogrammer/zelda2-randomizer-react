@@ -21,7 +21,6 @@ const App = () => {
                         <span className="brand-mark" aria-hidden="true">Z</span>
                         <span>ZELDA II<span className="brand-subtitle">RANDOMIZER / JS</span></span>
                     </Link>
-                    <span className="header-caption">A familiar kingdom. A different adventure.</span>
                 </header>
                 <main>
                 <Routes>
@@ -35,7 +34,7 @@ const App = () => {
                     <Route path={`${process.env.PUBLIC_URL}/hex`} element={<HexViewer />} />
                 </Routes>
                 </main>
-                <footer className="app-footer">Made for a new adventure. ROM files and extracted graphics stay in your browser.</footer>
+                <footer className="app-footer">ROM files and extracted graphics stay in your browser.</footer>
             </Router>
         </div>
     );

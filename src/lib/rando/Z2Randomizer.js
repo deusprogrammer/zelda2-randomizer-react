@@ -163,6 +163,10 @@ export class Z2Randomizer {
      */
     selectNodeForConnection = (availableNodes, connectionLocation) => {
         const location = this.locationMetadata[connectionLocation];
+        if (location.connector && location.type !== "CAVE") {
+            availableNodes = availableNodes.filter(node => Number.isInteger(this.graphData[node].landingWater));
+            if (!availableNodes.length) throw new Error(`No water landing for ${connectionLocation}.`);
+        }
         // Coast nodes (only marked by the organic overworld generator) are saved for raft docks and sea bridges.
         const wantsCoast = location.type !== "CAVE" && this.linkIsInAnotherContinent(location);
         const coastNodes = availableNodes.filter(node => this.graphData[node].coast);

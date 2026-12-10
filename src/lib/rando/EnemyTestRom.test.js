@@ -1,5 +1,5 @@
 import { applyTestLoadout, createTestHubs, TEST_REGIONS } from "./EnemyTestRom";
-import { CONTINENT_EXIT_MAPPINGS } from "../zelda2/Z2MemoryMappings";
+import { connectionEndpoints, TEST_CONNECTIONS } from "../zelda2/Z2ContinentConnections";
 import template from "../zelda2/templates/z2-vanilla.template";
 import { ROM } from "./ROM";
 
@@ -11,13 +11,20 @@ test("clusters every template entrance uniquely on each region with walkable app
         const region = entrances.filter(e => e.continent === continent);
         expect(new Set(region.map(({x, y}) => `${x},${y}`)).size).toBe(region.length);
         expect(maps[continent]).toHaveLength(4800);
+        expect(maps[continent].filter(tile => tile === 11)).toHaveLength(2);
         region.forEach(({x, y}) => {
             expect(x).toBeGreaterThanOrEqual(20);
             expect(x).toBeLessThanOrEqual(47);
-            expect(y).toBeGreaterThanOrEqual(52);
+            expect(y).toBeGreaterThanOrEqual(49);
             expect(y).toBeLessThanOrEqual(73);
             const tile = (y - 30) * 64 + x;
-            [-1, 1, -64, 64].forEach(delta => expect(maps[continent][tile + delta]).toBe(9));
+            const entry = region.find(e => e.x === x && e.y === y);
+            if (entry.connector) {
+                expect(maps[continent][tile - 64]).toBe(11);
+                expect(maps[continent][tile + 64]).toBe(9);
+            } else {
+                [-1, 1, -64, 64].forEach(delta => expect(maps[continent][tile + delta]).toBe(9));
+            }
         });
         const visited = new Set([0]);
         const queue = [0];
@@ -27,10 +34,14 @@ test("clusters every template entrance uniquely on each region with walkable app
                 .filter(next => next >= 0 && next < 4800 && maps[continent][next] === 9 && !visited.has(next))
                 .forEach(next => { visited.add(next); queue.push(next); });
         }
-        region.forEach(({x, y}) => expect(visited.has((y - 30) * 64 + x - 1)).toBe(true));
+        region.forEach(({x, y}) => expect(visited.has((y - 30) * 64 + x + 64)).toBe(true));
     });
-    const travelCoordinates = entrances.filter(e => CONTINENT_EXIT_MAPPINGS[e.locationKey]).map(({x,y}) => `${x},${y}`);
-    expect(new Set(travelCoordinates).size).toBe(travelCoordinates.length);
+    connectionEndpoints(TEST_CONNECTIONS).forEach(endpoint => {
+        const entry = entrances.find(e => e.locationKey === endpoint.key);
+        expect(entry).toMatchObject({continent: endpoint.world, destination: endpoint.destination, connector: true});
+        expect(entry.x).toBe(endpoint.destination === (endpoint.world + 1) % 4 ? 23 : 24);
+        expect(entry.y).toBe(49);
+    });
 });
 
 test("patches the ASM new-save table, keeps levels in bounds and prevents extra container increments", () => {
