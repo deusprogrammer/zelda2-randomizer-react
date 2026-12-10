@@ -7368,7 +7368,7 @@ export default {
         ],
         "linkRequirements": {
             "LIFE_TOWN_S": [
-                "FAIRY | JUMP"
+                "FAIRY | JUMP | BAGU_SAUCE"
             ]
         },
         "romMetaData": {
@@ -12110,7 +12110,7 @@ export default {
         "ability": "UPSTAB",
         "spell": "REFLECT",
         "abilityRequirements": [
-            "FAIRY"
+            "FAIRY | JUMP"
         ],
         "spellRequirements": [
             "CHILD"

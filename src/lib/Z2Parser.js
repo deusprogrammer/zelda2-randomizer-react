@@ -1,10 +1,13 @@
 import { calculateNESOffsets, extractNESHeaders } from './nes/NESUtils';
+import { extractGraphics } from './zelda2/Z2Graphics';
+import { extractContinentConnectors } from './zelda2/Z2ContinentConnections';
 import {
     extractEastHyruleSpriteMap,
     extractWestHyruleSpriteMap,
     extractWestHyruleMapLocations,
     extractEastHyruleMapLocations,
     extractSideViewMapData,
+    extractBackMapData,
     extractLevelExits,
     extractDeathMountainMapLocations,
     extractDeathMountainSpriteMap,
@@ -18,6 +21,7 @@ import {
 
 
 export const parse = (rom) => {
+    const graphics = extractGraphics(rom);
     let isExtendedRom = isExtended(rom);
 
     let mode = isExtendedRom ? "RANDO" : "VANILLA";
@@ -71,14 +75,17 @@ export const parse = (rom) => {
         }
     ];
 
+    extractContinentConnectors(rom, overworld);
     return {
         nesHeaders,
         nesOffsets,
         overworld,
         sideViewMaps,
+        backMaps: extractBackMapData(rom),
         enemyData,
         textData,
         isExtendedRom,
+        graphics,
         rawBytes: rom
     }
 }

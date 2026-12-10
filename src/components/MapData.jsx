@@ -6,7 +6,9 @@ export default ({overworld: {locations, worldNumber}}) => {
     const navigate = useNavigate();
 
     return (
+        <div className="table-scroll" tabIndex={0} aria-label="Scrollable location data">
         <table className="data-table striped row-labeled col-labeled link-rows">
+            <tbody>
             <tr>
                 <th></th>
                 <th>x</th>
@@ -25,7 +27,7 @@ export default ({overworld: {locations, worldNumber}}) => {
                 <th>ROM Address</th>
             </tr>
             {Object.keys(locations).filter(key => !key.startsWith("_")).map((key) => {
-                let {x, y, external, caveSeg, reserved, mapNumber, continent, hPosEnt, mapSet, rightEnt, passThrough, fallInto, _offset} = locations[key];
+                let {x, y, external, caveSeg, reserved, mapNumber, continent, hPosEnt, mapSet, rightEnt, passThrough, fallInto, _offset, connector, destinationName} = locations[key];
                 let mapIndex;
                 if (mapSet === 0 && continent === 0) {      // Overworld
                     mapIndex = worldNumber;
@@ -36,7 +38,7 @@ export default ({overworld: {locations, worldNumber}}) => {
                 }
 
                 return (
-                    <tr key={key} onClick={() => {navigate(`${process.env.PUBLIC_URL}/maps/${mapIndex}/${mapNumber}`)}}>
+                    <tr key={key} onClick={connector ? undefined : () => {navigate(`${process.env.PUBLIC_URL}/maps/${mapIndex}/${mapNumber}${/^P[1-6]$/.test(key) ? `?palace=${key}` : ""}`)}}>
                         <td>{key}</td>
                         <td>{x}</td>
                         <td>{y}</td>
@@ -46,8 +48,8 @@ export default ({overworld: {locations, worldNumber}}) => {
                         <td>{mapIndex}</td>
                         <td>{mapNumber}</td>
                         <td>{hPosEnt}</td>
-                        <td>{continent === 0 && mapSet === 0 ? "self" : WORLD_INDEX_MAPPINGS[continent]}</td>
-                        <td>{WORLD_MAPPINGS[mapSet]}</td>
+                        <td>{connector ? destinationName : continent === 0 && mapSet === 0 ? "self" : WORLD_INDEX_MAPPINGS[continent]}</td>
+                        <td>{connector ? "Continent connector" : WORLD_MAPPINGS[mapSet]}</td>
                         <td>{rightEnt}</td>
                         <td>{passThrough}</td>
                         <td>{fallInto}</td>
@@ -55,6 +57,8 @@ export default ({overworld: {locations, worldNumber}}) => {
                     </tr>
                 )
             })}
+            </tbody>
         </table>
+        </div>
     )
 }

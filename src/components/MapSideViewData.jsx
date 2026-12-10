@@ -127,7 +127,7 @@ export default ({level, onStepChange, location}) => {
                         if (yPosition === 0xD) {
                             object = ">Change floor height";
                         } else if (yPosition === 0xE) {
-                            object = `>Advance cursor to ${advanceCursor * 16}`;
+                            object = `>Advance cursor to ${(advanceCursor & 3) * 16}`;
                         } else if (yPosition === 0xF) {
                             object = "Extra Object";
                         } else {

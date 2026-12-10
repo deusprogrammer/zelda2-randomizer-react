@@ -77,8 +77,8 @@ export const LEVEL_EXIT_BLOCK = {
 // Bytes for enemy data:
 // 0 -
 // 	....xxxx = X coordinate (in tiles)
-// 	xxxx.... = Y coordinate (in tiles)
-// 		Y coordinate 0 maps to row 1, otherwise maps to row 2+x
+// 	.XXX.... = index into pixel Y table $30,$50,$60,$70,$80,$90,$A0,$B0
+// 	X....... = already-spawned flag (preserve independently of position)
 // 1 -
 // 	xx...... = Upper bits of X coordinate
 // 	..xxxxxx = Enemy number (0-63)

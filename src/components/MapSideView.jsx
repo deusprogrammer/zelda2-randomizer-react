@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from "react-router-dom";
 
 import MapSideViewData from "./MapSideViewData"
@@ -7,6 +7,7 @@ import MapSideViewExitData from "./MapSideViewExitData"
 
 export default ({location, map, enemyData}) => {
     const [steps, setSteps] = useState(-1);
+    const [connectionData, setConnectionData] = useState({});
 
     return (
         <div>
@@ -15,9 +16,11 @@ export default ({location, map, enemyData}) => {
                 <Link to={`${process.env.PUBLIC_URL}/`}><button>Back to World Map</button></Link>
             </div>
             <MapSideViewDisplay steps={steps} level={map} enemyData={enemyData} />
-            <div style={{display: "flex", flexDirection: "row", gap: "10px", justifyContent: "center"}}>
+            <div className="room-details-scroll">
+              <div className="room-details">
                 <MapSideViewData location={location} onStepChange={(step) => {setSteps(step)}} level={map} enemyData={enemyData} />
                 <MapSideViewExitData level={map} />
+              </div>
             </div>
         </div>
     )
