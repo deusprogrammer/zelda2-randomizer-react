@@ -40,8 +40,12 @@ for subsequent randomization.
   palace from the world map or location table selects its appearance automatically.
 - Side-view rooms use the game's 13-row terrain masks, background scenes,
   extra terrain layers, bank-specific object dimensions, and ROM draw order.
-  Object stepping reveals an object prefix over the completed terrain and
-  background, including collectible placement. Sprites use the game's 8x16 OAM
+  **Animate**, **Previous step**, and **Next step** reveal level commands over
+  the background and initial terrain, including floor/ceiling changes, objects,
+  and collectibles. The highlighted data row matches the displayed command.
+  Cursor commands move the drawing position without adding tiles. Animation
+  loops; **Stop Animation** pauses, **Show complete room** restores the full
+  preview, and changing rooms stops and resets playback. Sprites use the game's 8x16 OAM
   format, transparent color zero, flips, bank-specific frame tables and separate
   sprite palettes. Object-generated doors use the fixed Y position from the ASM,
   and elevators show the default entry position (their position changes during

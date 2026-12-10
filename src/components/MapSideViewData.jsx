@@ -9,10 +9,8 @@ import KeyValueTable from './KeyValueTable';
 import { writeFieldToROM } from '../lib/memory/HexTools';
 import parse from '../lib/Z2Parser';
 
-export default ({level, onStepChange, location}) => {
+export default ({level, onStepChange, selectedStep = -1, location}) => {
     const [romData, setRomData] = useAtom(romAtom);
-    const [selectedStep, setSelectedStep] = useState(-1);
-    const [intervalHandler, setIntervalHandler] = useState(null);
 
     const [collectibleItems, setCollectibleItems] = useState([]);
 
@@ -52,25 +50,29 @@ export default ({level, onStepChange, location}) => {
     }
 
     return (
-        <div style={{display: "flex", flexDirection: "row", gap: "10px"}}>
+        <div className="room-data">
             {extraContent}
             <div>
                 <h5>Header</h5>
                 <table className="data-table striped row-labeled">
+                    <thead>
                     <tr>
                         <th>Field</th>
                         <th>Value</th>
                         <th>ROM Address</th>
                     </tr>
+                    </thead>
+                    <tbody>
                     { Object.keys(level.header).filter(key => !key.startsWith("_")).map(key => {
                         return (
-                            <tr>
+                            <tr key={key}>
                                 <td>{key}</td>
                                 <td>{level.header[key]}</td>
                                 <td><HexValue>{level.header._metadata[key].offset}</HexValue></td>
                             </tr>
                         )
                     })}
+                    </tbody>
                 </table>
             </div>
             <div>
@@ -88,7 +90,7 @@ export default ({level, onStepChange, location}) => {
                     </thead>
                     <tbody>
                         {level.enemyData.enemies.map(({x, y, name, enemyNumber, height}, index) => 
-                            <tr>
+                            <tr key={index}>
                                 <td>{index}</td>
                                 <td>{name}</td>
                                 <td><HexValue>{enemyNumber}</HexValue></td>
@@ -102,7 +104,8 @@ export default ({level, onStepChange, location}) => {
             </div>
             <div>
                 <h5>Data</h5>
-                <table className="data-table striped col-labeled link-rows">
+                <table className="data-table striped col-labeled link-rows" aria-label="Level commands">
+                    <thead>
                     <tr>
                         <th>
                             Y Position
@@ -120,6 +123,8 @@ export default ({level, onStepChange, location}) => {
                             ROM Address
                         </th>
                     </tr>
+                    </thead>
+                    <tbody>
                     { level.levelElements.map(({yPosition, advanceCursor, objectNumber, collectableObjectNumber, _offset, _metadata}, step) => {
                         let mapSetNumber = level.mapSetNumber;
                         let object = "unknown";
@@ -140,7 +145,7 @@ export default ({level, onStepChange, location}) => {
                                 object = (
                                     <select value={itemNumber} onChange={({target: {value}}) => {updateCollectibleItem(step, value, offset)}}>
                                         { ITEM_MAP.map((item, i) => {
-                                            return <option value={i}>{item}</option>
+                                            return <option key={i} value={i}>{item}</option>
                                         })}
                                     </select>
                                 );
@@ -155,7 +160,8 @@ export default ({level, onStepChange, location}) => {
                             }
                         }
                         return (
-                            <tr onClick={() => {onStepChange(step); setSelectedStep(step);}} className={selectedStep === step ? 'selected' : ''}>
+                            <tr key={step} onClick={() => onStepChange(step)} aria-current={selectedStep === step ? "step" : undefined}
+                                className={selectedStep === step ? 'selected' : ''}>
                                 <td>{yPosition}</td>
                                 <td>{advanceCursor}</td>
                                 <td style={{fontFamily: "monospace, monospace"}}>0x{objectNumber.toString(16).padStart(2, "0")}</td>
@@ -164,38 +170,16 @@ export default ({level, onStepChange, location}) => {
                             </tr>
                         )
                     })}
-                    <tr onClick={() => {onStepChange(-1);setSelectedStep(-1);}} className={selectedStep === -1 ? 'selected' : ''}>
+                    <tr onClick={() => onStepChange(-1)} aria-current={selectedStep === -1 ? "step" : undefined}
+                        className={selectedStep === -1 ? 'selected' : ''}>
                         <td></td>
                         <td></td>
                         <td></td>
                         <td>Done</td>
+                        <td></td>
                     </tr>
+                    </tbody>
                 </table>
-                <div className="data-div">
-                    <button onClick={() => {
-                        setSelectedStep(0);
-                        onStepChange(0);
-
-                        if (intervalHandler) {
-                            clearInterval(intervalHandler);
-                            setIntervalHandler(null);
-                            setSelectedStep(-1);
-                            onStepChange(-1);
-                            return;
-                        }
-
-                        let iHandle = setInterval(() => {
-                            setSelectedStep(step => {
-                                if (step + 1 > level.levelElements.length + 1) {
-                                    step = 0;
-                                }
-                                onStepChange(step);
-                                return step + 1
-                            });
-                        }, 1000);
-                        setIntervalHandler(iHandle);
-                    }}>{intervalHandler ? 'Stop Animation' : 'Animate'}</button>
-                </div>
             </div>
         </div>
     )

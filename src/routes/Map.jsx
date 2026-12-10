@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 import { useAtom } from "jotai";
 import { useNavigate, useParams, useLocation } from "react-router";
@@ -8,11 +8,8 @@ import MapSideView from "../components/MapSideView";
 import MapTraversal from "../components/MapTraversal";
 import { findPalaceRooms, PALACES } from "../lib/zelda2/Z2PalaceGraph";
 import { getLocationByKey, getMapByKey } from '../lib/zelda2/Z2Utils';
-import { toast } from 'react-toastify';
 
 export default function Map() {
-    const [ connectionData, setConnectionData ] = useState({});
-    const [ connectionDataTemp, setConnectionDataTemp ] = useState("");
     const [ romData ] = useAtom(romAtom);
     let { mapNumber, mapSet, locationKey } = useParams();
     const { pathname, search } = useLocation();
@@ -51,63 +48,8 @@ export default function Map() {
     }
 
     useEffect(() => {
-        let connectionData = JSON.parse(localStorage.getItem("connectionData") || "{}");
-
-        if (!connectionData[`${mapSet}:${mapNumber}`]) {
-            connectionData[`${mapSet}:${mapNumber}`] = {
-                items: [],
-                nodes: ["left", "right", "up", "down"],
-                connections: [
-                    {
-                        from: "left",
-                        to: "right",
-                        requirements: []
-                    },{
-                        from: "up",
-                        to: "down",
-                        requirements: []
-                    },{
-                        from: "left",
-                        to: "up",
-                        requirements: []
-                    },{
-                        from: "left",
-                        to: "down",
-                        requirements: []
-                    },{
-                        from: "right",
-                        to: "up",
-                        requirements: []
-                    },{
-                        from: "right",
-                        to: "down",
-                        requirements: []
-                    },
-                    
-                ]
-            };
-        }
-
-        setConnectionData(connectionData);
-        setConnectionDataTemp(JSON.stringify(connectionData[`${mapSet}:${mapNumber}`], null, 5));
-    }, [mapSet, mapNumber]);
-
-    useEffect(() => {
         window.scrollTo(0, 0);
     }, [pathname]);
-
-    const storeConnectionData = () => {
-        try {
-            let copy = {...connectionData};
-            copy[`${mapSet}:${mapNumber}`] = JSON.parse(connectionDataTemp);
-            localStorage.setItem("connectionData", JSON.stringify(copy));
-            setConnectionData(copy);
-            toast.success("Room connections saved.");
-        } catch (error) {
-            console.error("Unable to save room connections:", error);
-            toast.error(`Unable to save room connections: ${error.message}`);
-        }
-    }
 
     if (!romData || mapNumber === "63") {
         return <Navigate to={`${process.env.PUBLIC_URL}/`} replace />;
@@ -147,10 +89,6 @@ export default function Map() {
             </div>
             <div style={{textAlign: "center"}}>
                 <button onClick={prevMap}>Prev Map</button><button onClick={nextMap}>Next Map</button>
-            </div>
-            <div className="connection-editor">
-                <textarea aria-label="Room connections JSON" onChange={({target: {value}}) => {setConnectionDataTemp(value)}} value={connectionDataTemp} />
-                <button onClick={storeConnectionData}>Store</button>
             </div>
             <MapSideView location={location} map={map} enemyData={enemyData} />
             <MapTraversal level={map} mapSet={Number(mapSet)} mapNumber={Number(mapNumber)} />

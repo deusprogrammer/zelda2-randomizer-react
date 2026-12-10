@@ -99,7 +99,22 @@ test("terrain commands start at their column, persist, and honor the last comman
     expect(column(tiles, 4)).toEqual(Array(13).fill(0x53));
     expect(column(tiles, 5)).toEqual([...Array(11).fill(0x40), 0x52, 0x53]);
     expect(column(tiles, 63)).toEqual(column(tiles, 5));
-    expect(codes(graphics, level, null, 0)).toEqual(tiles);
+    const first = codes(graphics, level, null, 0);
+    expect(column(first, 3)).toEqual(Array(13).fill(0x53));
+    expect(column(first, 5)).toEqual(Array(13).fill(0x53));
+    expect(codes(graphics, level, null, 1)).toEqual(first);
+    expect(codes(graphics, level, null, 2)).toEqual(tiles);
+});
+
+test("stepping back before a terrain command restores the initial floor without changing completed rendering", () => {
+    const graphics = makeGraphics();
+    const level = makeLevel(0, {}, [command(14, 1, 0), command(13, 0, 15)]);
+    const complete = codes(graphics, level);
+    const before = codes(graphics, level, null, 0);
+    expect(column(before, 16)).toEqual(column(before, 0));
+    expect(column(complete, 16)).toEqual(Array(13).fill(0x53));
+    expect(codes(graphics, level, null, 1)).toEqual(complete);
+    expect(codes(graphics, level)).toEqual(complete);
 });
 
 test("screen seeks use the low two bits and object sizes do not advance the cursor", () => {

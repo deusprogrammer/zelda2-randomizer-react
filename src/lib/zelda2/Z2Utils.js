@@ -677,7 +677,8 @@ const drawSideViewScene = (level, backMaps, steps, graphics, baseMap, includeExt
 
     let floor = level.header.initialFloorPosition;
     let noCeiling = level.header.noCeiling;
-    const terrainChanges = elements.filter(element => element.yPosition === 0xd);
+    const terrainChanges = elements.filter((element, index) =>
+        element.yPosition === 0xd && (steps < 0 || index <= steps));
     let change = 0;
     for (let x = 0; x < SIDE_VIEW_WIDTH; x++) {
         while (change < terrainChanges.length && terrainChanges[change].x <= x) {

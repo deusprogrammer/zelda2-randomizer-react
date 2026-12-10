@@ -108,9 +108,12 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; }
 .entity-inspector { margin: 8px 0; font-size: 12px; }
 .entity-inspector ul { max-height: 180px; overflow: auto; }
 .palace-picker { display: inline-flex; gap: 12px; align-items: center; margin: 8px 0; }
-.connection-editor { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 20px auto; max-width: 800px; }
-.connection-editor textarea { flex: 1 1 280px; min-height: 150px; }
-.room-details-scroll { max-width: 100%; overflow: auto; }
+.room-details-scroll { max-width: 100%; }
+.room-render-controls { margin-top: 24px; }
+.room-data { display: flex; flex-wrap: wrap; gap: 16px; min-width: 0; }
+.room-data > div { flex: 1 1 300px; min-width: 0; max-width: 100%; overflow-x: auto; padding: 2px; }
+.room-details .level-exit-data { min-width: 0; }
+.room-details .level-exit-data .data-table { display: block; width: max-content; max-width: 100%; overflow-x: auto; }
 .traversal-panel { max-width: 1000px; }
 .traversal-panel h2 { margin-top: 0; }
 .traversal-panel .table-scroll { max-width: 100%; overflow-x: auto; }
@@ -163,7 +166,7 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; }
 .palace-warnings { color: #f0c77c; font-size: 13px; }
 .palace-page progress { margin-left: 10px; vertical-align: middle; }
 .palace-meta-preview { margin: 0 0 8px; }
-.room-details { display: flex; gap: 16px; width: max-content; min-width: 100%; justify-content: center; }
+.room-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
 .table-scroll { overflow: auto; max-width: 100%; }
 .centered { margin: auto; } .t-centered { text-align: center; }
 .flex { display: flex; } .grid { display: grid; }
