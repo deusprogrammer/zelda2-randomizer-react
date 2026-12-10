@@ -32,6 +32,8 @@ import { enemyTerrainFromRom } from "../lib/zelda2/Z2EnemyTerrain";
 import { generateEnemyTestRom, TEST_REGIONS } from "../lib/rando/EnemyTestRom";
 import { derivePalaceLogic, getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnalysis";
 import { forgetVanillaRom, storeVanillaRom } from "../lib/zelda2/Z2RomStorage";
+import { validateVanillaRom } from "../lib/zelda2/Z2RomValidation";
+import { isExtended } from "../lib/zelda2/Z2Utils";
 
 // Subscribes on its own so analysis progress does not re-render the whole (map-heavy) home page.
 const PalaceAnalysisStatus = ({ rom }) => {
@@ -99,9 +101,10 @@ const Home = () => {
     const file = event.target.files[0];
     if (!file) return;
     const fr = new FileReader();
-    fr.addEventListener("load", ({ target: { result } }) => {
+    fr.addEventListener("load", async ({ target: { result } }) => {
       try {
         const bytes = new Uint8Array(result);
+        if (!isExtended(bytes)) await validateVanillaRom(bytes);
         const parsed = parse(bytes);
         setRomData(parsed);
         setCleanRom(bytes);
@@ -113,7 +116,7 @@ const Home = () => {
         setGeneratedFileName(null);
         if (!parsed.isExtendedRom) {
           try {
-            storeVanillaRom(bytes);
+            await storeVanillaRom(bytes);
           } catch (error) {
             console.error("Unable to save vanilla ROM:", error);
             toast.error(`ROM loaded, but could not be saved in this browser: ${error.message}`);

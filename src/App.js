@@ -24,19 +24,24 @@ const App = () => {
 
     useEffect(() => {
         if (!restoring) return;
-        if (!romData) {
+        let cancelled = false;
+        const restore = async () => {
             try {
-                const saved = restoreVanillaRom();
-                if (saved) {
+                const saved = romData ? null : await restoreVanillaRom();
+                if (saved && !cancelled) {
                     setCleanRom(saved.rawBytes);
                     setRomData(saved);
                 }
             } catch (error) {
-                console.error("Unable to restore saved ROM:", error);
-                toast.error(`Unable to restore saved ROM: ${error.message}. Please select your ROM again.`);
+                if (!cancelled) {
+                    console.error("Unable to restore saved ROM:", error);
+                    toast.error(`Unable to restore saved ROM: ${error.message}. Please select your ROM again.`);
+                }
             }
-        }
-        setRestoring(false);
+            if (!cancelled) setRestoring(false);
+        };
+        restore();
+        return () => { cancelled = true; };
     }, [restoring, romData, setCleanRom, setRomData]);
 
     return (

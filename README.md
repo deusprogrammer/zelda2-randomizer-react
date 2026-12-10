@@ -25,6 +25,13 @@ game data. Browser storage/quota errors are reported; if saving fails, the loade
 ROM remains usable for the current visit. Extracted graphics are rebuilt from
 the locally saved ROM rather than stored separately.
 
+Vanilla uploads and saved copies must match the full-file SHA-256
+`9fca03064a5113e6a92f550d9f42bac9ac1ae248a84df1f653d7cd7f76a1803d`
+of the supported US ROM, including its iNES header. Verification happens before
+parsing or persistence; mismatches and unavailable Web Crypto show an error.
+Extended randomized ROMs remain available for inspection without vanilla
+verification or persistence.
+
 - Use **ROM graphics** above each map to switch back to diagnostic colors.
 - Outlined overworld locations are keyboard-focusable links to side-view rooms.
 - **Down** also follows floor drops, including the hidden floor in Great Palace

@@ -26,19 +26,19 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-test("restores both ROM atoms before a deep-linked room mounts", () => {
+test("restores both ROM atoms before a deep-linked room mounts", async () => {
     window.history.replaceState({}, "", "/maps/0/0");
     restoreVanillaRom.mockReturnValue({ rawBytes: new Uint8Array([1, 2, 3]) });
     render(<Provider><App /></Provider>);
-    expect(screen.getByText("Restored map and clean input")).toBeInTheDocument();
+    expect(await screen.findByText("Restored map and clean input")).toBeInTheDocument();
     expect(screen.getByText(/Version 3.0.0-rc/)).toBeInTheDocument();
 });
 
-test("reports corrupt or inaccessible storage and leaves file upload available", () => {
+test("reports corrupt or inaccessible storage and leaves file upload available", async () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     restoreVanillaRom.mockImplementation(() => { throw new Error("Corrupt saved ROM"); });
     render(<Provider><App /></Provider>);
-    expect(screen.getByText("Upload a ROM")).toBeInTheDocument();
+    expect(await screen.findByText("Upload a ROM")).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Please select your ROM again"));
     expect(log).toHaveBeenCalled();
 });

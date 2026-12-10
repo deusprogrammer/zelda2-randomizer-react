@@ -9,8 +9,10 @@ import { toast } from "react-toastify";
 import { DEFAULT_FLAGS, formatSeedAndFlags, parseSeedAndFlags } from "../lib/rando/Flags";
 import { parse } from "../lib/Z2Parser";
 import { VANILLA_ROM_KEY } from "../lib/zelda2/Z2RomStorage";
+import { validateVanillaRom } from "../lib/zelda2/Z2RomValidation";
 
 jest.mock("react-markdown", () => ({children}) => <div>{children}</div>);
+jest.mock("../lib/zelda2/Z2RomValidation", () => ({ validateVanillaRom: jest.fn() }));
 jest.mock("../lib/rando/EnemyTestRom", () => ({
     generateEnemyTestRom: jest.fn(),
     TEST_REGIONS: ["West Hyrule", "Death Mountain", "East Hyrule", "Maze Island"]
@@ -30,6 +32,7 @@ const renderHome = () => render(<Provider initialValues={[
 beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    validateVanillaRom.mockReset().mockResolvedValue(undefined);
     parse.mockImplementation(bytes => ({ rawBytes: bytes, isExtendedRom: true }));
     window.scrollTo = jest.fn();
     localStorage.clear();
@@ -43,23 +46,25 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-const uploadRom = () => {
+const uploadRom = async (bytes = original) => {
     jest.spyOn(window, "FileReader").mockImplementation(() => {
         const listeners = {};
         return {
             addEventListener: (name, callback) => { listeners[name] = callback; },
-            readAsArrayBuffer: () => listeners.load({ target: { result: original.slice().buffer } })
+            readAsArrayBuffer: () => listeners.load({ target: { result: bytes.slice().buffer } })
         };
     });
     render(<Provider><MemoryRouter><Home /></MemoryRouter></Provider>);
-    fireEvent.change(screen.getByLabelText("Choose a ROM file"), {
-        target: { files: [new File([original], "original.nes")] }
+    await act(async () => {
+        fireEvent.change(screen.getByLabelText("Choose a ROM file"), {
+            target: { files: [new File([original], "original.nes")] }
+        });
     });
 };
 
 test("saves only the uploaded vanilla input, never a generated ROM, and Close ROM forgets it", async () => {
     parse.mockReturnValueOnce({ rawBytes: original, isExtendedRom: false });
-    uploadRom();
+    await uploadRom();
     const saved = btoa(String.fromCharCode(...original));
     expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe(saved);
     fireEvent.change(screen.getByLabelText("ROM mode"), { target: { value: "ENEMY_TEST" } });
@@ -71,19 +76,34 @@ test("saves only the uploaded vanilla input, never a generated ROM, and Close RO
     expect(screen.getByLabelText("Choose a ROM file")).toBeInTheDocument();
 });
 
-test("loading an extended ROM does not overwrite the saved vanilla original", () => {
+test("loading an extended ROM does not overwrite the saved vanilla original", async () => {
     localStorage.setItem(VANILLA_ROM_KEY, "original");
-    uploadRom();
+    const extended = new Uint8Array(0x809);
+    extended[0x808] = 0x7a;
+    await uploadRom(extended);
     expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe("original");
+    expect(validateVanillaRom).not.toHaveBeenCalled();
+    expect(parse).toHaveBeenCalledWith(extended);
 });
 
-test("reports quota failures but leaves the uploaded vanilla ROM usable", () => {
+test("reports quota failures but leaves the uploaded vanilla ROM usable", async () => {
     parse.mockReturnValueOnce({ rawBytes: original, isExtendedRom: false });
     jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
-    uploadRom();
+    await uploadRom();
     expect(screen.getByRole("button", { name: "Randomize ROM" })).toBeEnabled();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("ROM loaded, but could not be saved"));
+});
+
+test("rejects an unsupported vanilla revision before parsing, state updates or persistence", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    validateVanillaRom.mockRejectedValue(new Error("Unsupported ROM revision"));
+    localStorage.setItem(VANILLA_ROM_KEY, "previous");
+    await uploadRom();
+    expect(parse).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Choose a ROM file")).toBeInTheDocument();
+    expect(localStorage.getItem(VANILLA_ROM_KEY)).toBe("previous");
+    expect(toast.error).toHaveBeenCalledWith("Unsupported ROM revision");
 });
 
 test("generates test hubs from the clean input, shows the guide and downloads the generated seed's filename", async () => {
