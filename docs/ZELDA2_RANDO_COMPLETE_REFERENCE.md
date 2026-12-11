@@ -2289,6 +2289,10 @@ without preventing in-memory analysis. The cache contains derived data, not ROM
 bytes or graphics. Increment the cache schema version when solver physics,
 metadata or serialized graph semantics change.
 
+The browser console logs analysis start and finish times and cache usage.
+The standalone room traversal view performs its own uncached analysis;
+non-palace location reports are cached separately.
+
 The ADMIN-only **Re-extract traversal requirements** button on either traversal
 page waits for current work, removes this ROM's persisted cache and both
 in-memory runs, then rebuilds palace and non-palace traversal. It does not

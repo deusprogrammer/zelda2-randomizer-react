@@ -34,7 +34,7 @@ import { derivePalaceLogic, getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnal
 import { forgetVanillaRom, storeVanillaRom } from "../lib/zelda2/Z2RomStorage";
 import { validateVanillaRom } from "../lib/zelda2/Z2RomValidation";
 import { isExtended } from "../lib/zelda2/Z2Utils";
-import { applyChr } from "../lib/zelda2/Z2Tiles";
+import { applyTileset } from "../lib/zelda2/Z2Tiles";
 import { listTilesets, loadTileset, SELECTED_TILESET_KEY } from "../lib/zelda2/Z2TilesetStorage";
 import TilesetPicker, { IMPORTED_TILESET, VANILLA_TILESET } from "../components/TilesetPicker";
 
@@ -159,11 +159,11 @@ const Home = () => {
     let sourceRom = cleanRom;
     try {
       if (tilesetChoice === IMPORTED_TILESET) {
-        sourceRom = applyChr(cleanRom, importedTileset.chr);
+        sourceRom = applyTileset(cleanRom, importedTileset);
       } else if (tilesetChoice !== VANILLA_TILESET) {
         const tileset = loadTileset(tilesetChoice);
         if (!tileset) throw new Error("The selected tileset is no longer saved in this browser.");
-        sourceRom = applyChr(cleanRom, tileset.chr);
+        sourceRom = applyTileset(cleanRom, tileset);
       }
     } catch (error) {
       toast.error(`Unable to use the selected tileset: ${error.message}`);

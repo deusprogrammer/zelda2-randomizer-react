@@ -10,8 +10,8 @@ beforeEach(() => {
 
 test('renders the local ROM entry point and refreshed application shell', async () => {
   render(<App />);
-  expect(await screen.findByRole('heading', { name: /zelda ii randomizer/i })).toBeInTheDocument();
-  expect(screen.getByLabelText('Choose a ROM file')).toHaveAttribute('accept', '.nes');
+  expect(await screen.findByLabelText('Choose a ROM file')).toHaveAttribute('accept', '.nes');
+  expect(screen.getByRole('heading', { name: /zelda ii randomizer/i })).toBeInTheDocument();
   expect(screen.getByText(/your rom is never uploaded/i)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /zelda ii/i })).toHaveAttribute('href', '/');
 });

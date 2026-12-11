@@ -10,6 +10,8 @@ import { DEFAULT_FLAGS, formatSeedAndFlags, parseSeedAndFlags } from "../lib/ran
 import { parse } from "../lib/Z2Parser";
 import { VANILLA_ROM_KEY } from "../lib/zelda2/Z2RomStorage";
 import { validateVanillaRom } from "../lib/zelda2/Z2RomValidation";
+import { CHR_OFFSET, CHR_SIZE, spritePaletteOffset } from "../lib/zelda2/Z2Tiles";
+import { saveTileset } from "../lib/zelda2/Z2TilesetStorage";
 
 jest.mock("react-markdown", () => ({children}) => <div>{children}</div>);
 jest.mock("../lib/zelda2/Z2RomValidation", () => ({ validateVanillaRom: jest.fn() }));
@@ -61,6 +63,24 @@ const uploadRom = async (bytes = original) => {
         });
     });
 };
+
+test("passes saved sprite palette changes into generated ROMs", async () => {
+    const rom = new Uint8Array(CHR_OFFSET + CHR_SIZE);
+    rom.set([0x4e, 0x45, 0x53, 0x1a, 8, 16, 0x10]);
+    const offset = spritePaletteOffset("side-1-sprite-0", 0, 1);
+    const tileset = saveTileset({ name: "Recolored", chr: new Uint8Array(CHR_SIZE), paletteChanges: { [offset]: 0x21 } });
+    render(<Provider initialValues={[[cleanRomAtom, rom], [romAtom, { rawBytes: rom, isExtendedRom: false }]]}>
+        <MemoryRouter><Home /></MemoryRouter></Provider>);
+    fireEvent.change(screen.getByLabelText("Graphics"), { target: { value: tileset.id } });
+    fireEvent.change(screen.getByLabelText("ROM mode"), { target: { value: "ENEMY_TEST" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate Enemy Test ROM" }));
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(generateEnemyTestRom.mock.calls[0][0][offset]).toBe(0x21);
+    expect(generateEnemyTestRom.mock.calls[0][0][spritePaletteOffset("lives-sprite", 0, 1)]).toBe(0x21);
+    expect(generateEnemyTestRom.mock.calls[0][0][0x80cf]).toBe(0x21);
+    expect(generateEnemyTestRom.mock.calls[0][0][0x1c47c]).toBe(0x21);
+    expect(rom[offset]).toBe(0);
+});
 
 test("saves only the uploaded vanilla input, never a generated ROM, and Close ROM forgets it", async () => {
     parse.mockReturnValueOnce({ rawBytes: original, isExtendedRom: false });

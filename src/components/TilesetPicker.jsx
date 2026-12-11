@@ -31,7 +31,7 @@ const TilesetPicker = ({ value, onChange, imported, onImport, disabled }) => {
 
     const saveImported = () => {
         try {
-            const entry = saveTileset({ name: imported.name, chr: imported.chr });
+            const entry = saveTileset({ name: imported.name, chr: imported.chr, paletteChanges: imported.paletteChanges });
             setLibrary(listTilesets());
             onChange(entry.id);
             toast.success(`Saved "${entry.name}" to this browser.`);

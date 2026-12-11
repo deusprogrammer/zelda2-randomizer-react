@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { readFileSync } from "fs";
-import { validateVanillaRom, VANILLA_ROM_SHA256 } from "./Z2RomValidation";
+import { validateVanillaRom, SUPPORTED_ROM_SHA256S } from "./Z2RomValidation";
 
 const originalCrypto = global.crypto;
 beforeEach(() => {
@@ -21,9 +21,9 @@ test("rejects unsupported full-file hashes", async () => {
     expect(crypto.subtle.digest).toHaveBeenCalledTimes(1);
 });
 
-test("accepts only the pinned digest", async () => {
+test.each(SUPPORTED_ROM_SHA256S)("accepts supported digest %s", async hash => {
     crypto.subtle.digest.mockResolvedValueOnce(Uint8Array.from(
-        VANILLA_ROM_SHA256.match(/../g), byte => parseInt(byte, 16)).buffer);
+        hash.match(/../g), byte => parseInt(byte, 16)).buffer);
     await expect(validateVanillaRom(new Uint8Array([1]))).resolves.toBeUndefined();
 });
 

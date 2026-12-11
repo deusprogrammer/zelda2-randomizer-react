@@ -19,6 +19,7 @@ const modeled = set => set.every(literal => TRAVERSAL_LITERALS.includes(literal)
 const contains = (set, subset) => subset.every(literal => set.includes(literal));
 const asRequirements = value => typeof value === "string" ? [value] : value || [];
 const yieldToBrowser = () => new Promise(yieldThen);
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const runs = new WeakMap();
 
 export const LOCATION_ASSUMPTIONS = [
@@ -205,10 +206,14 @@ export const buildLocationReport = (entry, catalog, levels, analyses, offsets = 
 export const getLocationAnalysis = romData => {
     if (runs.has(romData.rawBytes)) return runs.get(romData.rawBytes);
     const catalog = locationCatalog(romData);
-    let batch = null;
+    let batch = null, batchRunning = false;
     const results = new Map(), pending = new Map(), roomCache = new Map(), buffers = new Map(), listeners = new Set();
+    console.info("[Location analysis] Checking localStorage cache.");
     const ready = readTraversalCache(romData.rawBytes, "locations").then(cached => {
-        if (!cached) return;
+        if (!cached) {
+            console.info("[Location analysis] No localStorage cache; reports will be analyzed on demand.");
+            return;
+        }
         try {
             if (!Array.isArray(cached)) throw new Error("Invalid cached location reports.");
             const restored = cached.map(([id, report]) => {
@@ -220,6 +225,7 @@ export const getLocationAnalysis = romData => {
                 return [id, { ...report, entry }];
             });
             restored.forEach(([id, report]) => results.set(id, report));
+            console.info(`[Location analysis] Restored ${restored.length} reports from localStorage cache.`);
         } catch (error) {
             console.warn("Invalid cached location traversal; extracting again:", error);
         }
@@ -262,58 +268,95 @@ export const getLocationAnalysis = romData => {
         catalog, results,
         subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
         analyze: id => {
-            if (pending.has(id)) return pending.get(id);
+            if (pending.has(id)) {
+                if (!batchRunning) console.info(`[Location analysis] Reusing in-memory ${results.has(id) ? "result" : "run in progress"} for ${id}.`);
+                return pending.get(id);
+            }
             const entry = catalog.find(candidate => candidate.id === id);
             if (!entry) return Promise.reject(new Error(`Unknown location ${id}.`));
             const task = (async () => {
-                await ready;
-                if (results.has(id)) {
-                    listeners.forEach(listener => listener());
-                    return results.get(id);
-                }
-                await yieldToBrowser();
-                let result;
+                const started = now();
+                let source = "unknown", outcome = "Failed";
+                const log = !batchRunning;
+                if (log) console.info(`[Location analysis] Started ${id}.`);
                 try {
-                    if (romData.isExtendedRom) result = { entry, unsupported: "Use a vanilla ROM for this metadata comparison." };
-                    else if (entry.unsupported) result = { entry, unsupported: entry.unsupported };
-                    else {
-                        const levels = romData.sideViewMaps[entry.mapSet];
-                        const rooms = findLocationRooms(levels, entry.mapNumber), analyses = new Map(), ambiguous = [];
-                        for (const mapNumber of rooms) {
-                            const { analysis, ambiguousFall } = await roomAnalysis(entry.mapSet, mapNumber, entry);
-                            analyses.set(mapNumber, analysis);
-                            if (ambiguousFall) ambiguous.push(mapNumber);
-                        }
-                        result = buildLocationReport(entry, catalog, levels, analyses);
-                        if (ambiguous.length) {
-                            result.warnings.push(`Merged fall-arrival contexts in rooms ${ambiguous.join(", ")}; routes are not certified.`);
-                            result.partial = true;
-                            result.rows.forEach(row => {
-                                if (row.comparison !== "unsupported") {
-                                    row.comparison = "incomplete";
-                                    row.reason = "Merged fall-arrival contexts; requirements are provisional.";
-                                    if (!row.sets?.length) row.actual = undefined;
-                                }
-                            });
-                        }
+                    await ready;
+                    if (results.has(id)) {
+                        source = "localStorage cache";
+                        listeners.forEach(listener => listener());
+                        outcome = "Finished";
+                        return results.get(id);
                     }
-                } catch (error) {
-                    console.error(`Unable to analyze location ${id}:`, error);
-                    result = { entry, error: error.message };
+                    source = "uncached";
+                    await yieldToBrowser();
+                    let result;
+                    try {
+                        if (romData.isExtendedRom) result = { entry, unsupported: "Use a vanilla ROM for this metadata comparison." };
+                        else if (entry.unsupported) result = { entry, unsupported: entry.unsupported };
+                        else {
+                            const levels = romData.sideViewMaps[entry.mapSet];
+                            const rooms = findLocationRooms(levels, entry.mapNumber), analyses = new Map(), ambiguous = [];
+                            for (const mapNumber of rooms) {
+                                const { analysis, ambiguousFall } = await roomAnalysis(entry.mapSet, mapNumber, entry);
+                                analyses.set(mapNumber, analysis);
+                                if (ambiguousFall) ambiguous.push(mapNumber);
+                            }
+                            result = buildLocationReport(entry, catalog, levels, analyses);
+                            if (ambiguous.length) {
+                                result.warnings.push(`Merged fall-arrival contexts in rooms ${ambiguous.join(", ")}; routes are not certified.`);
+                                result.partial = true;
+                                result.rows.forEach(row => {
+                                    if (row.comparison !== "unsupported") {
+                                        row.comparison = "incomplete";
+                                        row.reason = "Merged fall-arrival contexts; requirements are provisional.";
+                                        if (!row.sets?.length) row.actual = undefined;
+                                    }
+                                });
+                            }
+                        }
+                    } catch (error) {
+                        console.error(`Unable to analyze location ${id}:`, error);
+                        result = { entry, error: error.message };
+                    }
+                    results.set(id, result);
+                    await persist();
+                    listeners.forEach(listener => listener());
+                    outcome = result.error ? "Failed" : result.unsupported ? "Unsupported" : "Finished";
+                    return result;
+                } finally {
+                    if (log) console.info(`[Location analysis] ${outcome} ${id} in ${Math.round(now() - started)} ms (${source}).`);
                 }
-                results.set(id, result);
-                await persist();
-                listeners.forEach(listener => listener());
-                return result;
             })();
             pending.set(id, task);
             return task;
         },
         analyzeAll: () => {
-            if (!batch) batch = (async () => {
-                for (const { id } of catalog) await run.analyze(id);
-                return results;
-            })();
+            if (!batch) {
+                batchRunning = true;
+                batch = (async () => {
+                    const started = now();
+                    const counts = { cached: 0, memory: 0, uncached: 0, failed: 0, unsupported: 0 };
+                    let finished = false;
+                    console.info(`[Location analysis] Started all ${catalog.length} location reports.`);
+                    try {
+                        await ready;
+                        for (const { id } of catalog) {
+                            const source = pending.has(id) ? "memory" : results.has(id) ? "cached" : "uncached";
+                            const report = await run.analyze(id);
+                            counts[source]++;
+                            if (report.error) counts.failed++;
+                            else if (report.unsupported) counts.unsupported++;
+                        }
+                        finished = true;
+                        return results;
+                    } finally {
+                        batchRunning = false;
+                        console.info(`[Location analysis] ${finished ? "Finished" : "Failed"} all reports in ${Math.round(now() - started)} ms ` +
+                            `(${counts.cached} localStorage, ${counts.memory} in memory, ${counts.uncached} uncached, ` +
+                            `${counts.failed} failed, ${counts.unsupported} unsupported).`);
+                    }
+                })();
+            }
             return batch;
         },
         settled: () => Promise.all([...pending.values(), ...(batch ? [batch] : [])])

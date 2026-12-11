@@ -122,6 +122,92 @@ const toSubPalettes = (colors, sprite) => [0, 1, 2, 3].map(p => [0, 1, 2, 3].map
 const SIDE_VIEW_PRG_BANKS = [[1, "West Hyrule"], [2, "East Hyrule"], [3, "Towns"], [4, "Palaces 1, 2 & 5"], [5, "Palaces 3, 4, 6 & Great Palace"]];
 const PALACE_NAMES = ["Palace 1", "Palace 2", "Palace 3", "Palace 4", "Palace 5", "Palace 6"];
 
+const prgOffset = (bank, address) => 16 + bank * 0x4000 + address - 0x8000;
+const fixedOffset = address => 16 + 7 * 0x4000 + address - 0xc000;
+const spriteOffsets = (bank, address) => Array.from({ length: 16 }, (_, i) => prgOffset(bank, address + i));
+const spritePaletteSources = () => {
+    const sources = {
+        "title-sprite": spriteOffsets(5, 0xaf50),
+        "lives-sprite": Array.from({ length: 4 }, (_, i) => fixedOffset(0xc453 + i)),
+        "overworld-sprite": Array.from({ length: 16 }, (_, i) => fixedOffset(0xc46b + i)),
+        "fall-sprite": Array.from({ length: 4 }, (_, i) => prgOffset(0, 0xa849 + i))
+    };
+    for (const [bank] of SIDE_VIEW_PRG_BANKS) {
+        for (let set = 0; set < 5; set++) sources[`side-${bank}-sprite-${set}`] = spriteOffsets(bank, 0x809e + set * 16);
+    }
+    PALACE_NAMES.forEach((_, index) => {
+        const bank = [2, 3, 5].includes(index) ? 5 : 4;
+        const offsets = spriteOffsets(bank, 0x809e + 16);
+        offsets.splice(12, 4, ...Array.from({ length: 4 }, (_, i) => prgOffset(4, 0x84d8 + index * 4 + i)));
+        sources[`palace-${index}-sprite`] = offsets;
+    });
+    return sources;
+};
+const SPRITE_PALETTE_SOURCES = spritePaletteSources();
+const PALETTE_COLOR_OFFSETS = new Set(Object.values(SPRITE_PALETTE_SOURCES).flatMap(offsets =>
+    offsets.filter((_, index) => index % 4 !== 0)));
+const LINK_PALETTE_TARGETS = [
+    "lives-sprite", "overworld-sprite", "fall-sprite",
+    ...SIDE_VIEW_PRG_BANKS.flatMap(([bank]) => Array.from({ length: 5 }, (_, set) => `side-${bank}-sprite-${set}`))
+].filter(id => id !== "side-1-sprite-0");
+const LINK_PALETTE_TARGET_OFFSETS = new Set(LINK_PALETTE_TARGETS.flatMap(id =>
+    SPRITE_PALETTE_SOURCES[id].slice(1, 4)));
+
+export const isLinkedLinkPaletteColor = offset => LINK_PALETTE_TARGET_OFFSETS.has(offset);
+
+export const spritePaletteOffset = (id, subPalette, color) => {
+    const offsets = SPRITE_PALETTE_SOURCES[id];
+    if (!offsets || !Number.isInteger(subPalette) || subPalette < 0 || subPalette * 4 >= offsets.length ||
+        !Number.isInteger(color) || color < 1 || color > 3) {
+        throw new Error("Invalid sprite palette color.");
+    }
+    return offsets[subPalette * 4 + color];
+};
+
+export const validatePaletteChanges = changes => {
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("Invalid sprite palette changes.");
+    for (const [offset, color] of Object.entries(changes)) {
+        if (!/^(0|[1-9]\d*)$/.test(offset) || !PALETTE_COLOR_OFFSETS.has(Number(offset)) ||
+            !Number.isInteger(color) || color < 0 || color > 0x3f) {
+            throw new Error("Invalid sprite palette change.");
+        }
+    }
+};
+
+export const applyPaletteChanges = (rom, changes = {}) => {
+    validatePaletteChanges(changes);
+    const patched = new Uint8Array(rom);
+    for (const [offset, color] of Object.entries(changes)) patched[Number(offset)] = color;
+    const sourceOffsets = [1, 2, 3].map(color => spritePaletteOffset("side-1-sprite-0", 0, color));
+    if (sourceOffsets.some(offset => changes[offset] !== undefined)) {
+        for (const id of LINK_PALETTE_TARGETS) {
+            for (let color = 1; color < 4; color++) {
+                const target = spritePaletteOffset(id, 0, color);
+                if (changes[target] === undefined) patched[target] = patched[sourceOffsets[color - 1]];
+            }
+        }
+    }
+    return patched;
+};
+
+export const extractSpritePaletteChanges = rom => {
+    validateRom(rom);
+    const changes = {};
+    PALETTE_COLOR_OFFSETS.forEach(offset => { changes[offset] = rom[offset]; });
+    validatePaletteChanges(changes);
+    for (let color = 1; color < 4; color++) {
+        const source = spritePaletteOffset("side-1-sprite-0", 0, color);
+        for (const id of LINK_PALETTE_TARGETS) {
+            const target = spritePaletteOffset(id, 0, color);
+            if (changes[source] === changes[target]) delete changes[target];
+        }
+    }
+    return changes;
+};
+
+export const applyTileset = (rom, tileset) =>
+    applyPaletteChanges(applyChr(rom, tileset.chr), tileset.paletteChanges);
+
 export const buildPaletteCatalog = rom => {
     validateRom(rom);
     const catalog = [];
@@ -132,11 +218,21 @@ export const buildPaletteCatalog = rom => {
     add("title-bg", "Title", "Title background", "background", title.slice(0, 16));
     add("title-sprite", "Title", "Title sprites", "sprite", title.slice(16));
     add("overworld-bg", "Overworld", "Overworld background", "background", readColors(address => fixedByte(rom, address), 0xc45b, 16));
+    catalog.push({
+        id: "lives-sprite", group: "Lives screen", label: "Lives screen sprites", kind: "sprite",
+        palettes: [toSubPalettes(readColors(address => fixedByte(rom, address), 0xc453, 4), true)[0]]
+    });
+    add("overworld-sprite", "Overworld", "Overworld sprites", "sprite", readColors(address => fixedByte(rom, address), 0xc46b, 16));
+    catalog.push({
+        id: "fall-sprite", group: "Falling", label: "Falling screen sprites", kind: "sprite",
+        palettes: [toSubPalettes(readColors(address => prgByte(rom, 0, address), 0xa849, 4), true)[0]]
+    });
 
     for (const [bank, name] of SIDE_VIEW_PRG_BANKS) {
         const read = address => prgByte(rom, bank, address);
         for (let set = 0; set < 8; set++) add(`side-${bank}-bg-${set}`, name, `${name} background ${set}`, "background", readColors(read, 0x800e + set * 16, 16));
         for (let set = 0; set < 4; set++) add(`side-${bank}-sprite-${set}`, name, `${name} sprites ${set}`, "sprite", readColors(read, 0x809e + set * 16, 16));
+        add(`side-${bank}-sprite-4`, name, `${name} sprites 4 (cave/alternate)`, "sprite", readColors(read, 0x80de, 16));
     }
 
     PALACE_NAMES.forEach((name, index) => {

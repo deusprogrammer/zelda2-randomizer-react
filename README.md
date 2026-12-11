@@ -25,12 +25,28 @@ game data. Browser storage/quota errors are reported; if saving fails, the loade
 ROM remains usable for the current visit. Extracted graphics are rebuilt from
 the locally saved ROM rather than stored separately.
 
-Vanilla uploads and saved copies must match the full-file SHA-256
-`9fca03064a5113e6a92f550d9f42bac9ac1ae248a84df1f653d7cd7f76a1803d`
-of the supported US ROM, including its iNES header. Verification happens before
+Vanilla uploads and saved copies must match either supported US ROM's full-file
+SHA-256, including its iNES header:
+`9fca03064a5113e6a92f550d9f42bac9ac1ae248a84df1f653d7cd7f76a1803d` or
+`ad8c0fbcf092bf84b48e69fd3964eea4ed91bfe62abc352943d537979782680c`.
+Verification happens before
 parsing or persistence; mismatches and unavailable Web Crypto show an error.
 Extended randomized ROMs remain available for inspection without vanilla
 verification or persistence.
+
+## Sprite palette editing
+
+In the Sprite Editor, select a sprite palette, sub-palette and drawing color,
+then choose **Change selected palette color**. Sprite color 0 is transparent;
+colors 1–3 can be changed to NES colors. Palette bytes can be shared by other
+sprites and areas, so changing one can recolor them too. Editing West Hyrule
+sprites 0, sub-palette 0 links Link's colors across side-view areas, dark caves,
+the overworld, lives and falling screens. Dark caves no longer tint Link blue
+when linked. Independently edited colors override the link; select **Use linked
+color** to restore it. Imported ROMs retain different palette colors as explicit
+overrides. Palette edits are saved with tilesets and included in
+JSON exports, imported ROMs, test ROMs and randomized ROMs. Raw `.chr` files
+contain tile pixels only and cannot store palette changes.
 
 - Use **ROM graphics** above each map to switch back to diagnostic colors.
 - Outlined overworld locations are keyboard-focusable links to side-view rooms.

@@ -8,7 +8,7 @@ import { cleanRomAtom } from "../atoms/rom.atom";
 import { tileEditorSessionAtom } from "../atoms/tileset.atom";
 import { NES_COLORS } from "../lib/zelda2/Z2Graphics";
 import {
-    applyChr, buildPaletteCatalog, CHR_BANKS, CHR_OFFSET, countModifiedTiles, defaultPaletteFor, extractChr, getPixel,
+    applyPaletteChanges, applyTileset, buildPaletteCatalog, CHR_BANKS, CHR_OFFSET, countModifiedTiles, defaultPaletteFor, extractChr, getPixel,
     nesColorCss, normalizeNesColor, quantizeToPalette, readRegionPixels, regionTiles, setPixel, tileAt, TILE_BYTES,
     TILES_PER_BANK, USABLE_NES_COLORS, writeRegionPixels
 } from "../lib/zelda2/Z2Tiles";
@@ -72,9 +72,9 @@ const TileEditor = () => {
     const vanillaChr = useMemo(() => {
         try { return cleanRom ? extractChr(cleanRom) : null; } catch { return null; }
     }, [cleanRom]);
-    const catalog = useMemo(() => {
-        try { return cleanRom ? buildPaletteCatalog(cleanRom) : []; } catch { return []; }
-    }, [cleanRom]);
+    const catalog = useMemo(() => vanillaChr
+        ? buildPaletteCatalog(applyPaletteChanges(cleanRom, session?.paletteChanges)) : [],
+    [cleanRom, vanillaChr, session?.paletteChanges]);
 
     const [library, setLibrary] = useState(listTilesets);
     const [librarySelection, setLibrarySelection] = useState("");
@@ -424,7 +424,8 @@ const TileEditor = () => {
     const saveCurrent = asNew => {
         try {
             const entry = saveTileset({
-                id: asNew ? null : session.id, name: session.name, chr, modifiedTiles: countModifiedTiles(chr, vanillaChr)
+                id: asNew ? null : session.id, name: session.name, chr, paletteChanges: session.paletteChanges,
+                modifiedTiles: countModifiedTiles(chr, vanillaChr)
             });
             setSession(current => ({ ...current, id: entry.id, name: entry.name, dirty: false }));
             setLibrary(listTilesets());
@@ -443,7 +444,7 @@ const TileEditor = () => {
         try {
             const tileset = loadTileset(librarySelection);
             if (!tileset) throw new Error("That tileset is no longer saved.");
-            openTileset({ chr: tileset.chr, id: tileset.id, name: tileset.name });
+            openTileset({ chr: tileset.chr, id: tileset.id, name: tileset.name, paletteChanges: tileset.paletteChanges });
         } catch (error) {
             toast.error(error.message);
             setLibrary(listTilesets());
@@ -468,7 +469,7 @@ const TileEditor = () => {
         try {
             const tileset = parseTilesetFile(file.name, await readFile(file));
             if (!confirmDiscard()) return;
-            openTileset({ chr: tileset.chr, id: null, name: tileset.name, dirty: true });
+            openTileset({ chr: tileset.chr, id: null, name: tileset.name, paletteChanges: tileset.paletteChanges, dirty: true });
             toast.success(`Imported "${tileset.name}". Save it to keep it in this browser.`);
         } catch (error) {
             toast.error(error.message);
@@ -477,9 +478,12 @@ const TileEditor = () => {
 
     const exportJson = () => FileSaver.saveAs(
         new Blob([exportTilesetJson({ ...session, chr })], { type: "application/json" }), `${fileSafe(session.name)}.z2tiles.json`);
-    const exportChr = () => FileSaver.saveAs(new Blob([chr], { type: "application/octet-stream" }), `${fileSafe(session.name)}.chr`);
+    const exportChr = () => {
+        if (Object.keys(session.paletteChanges || {}).length) toast.info("Raw CHR files cannot contain palette changes. Export JSON to keep them.");
+        FileSaver.saveAs(new Blob([chr], { type: "application/octet-stream" }), `${fileSafe(session.name)}.chr`);
+    };
     const exportRom = () => FileSaver.saveAs(
-        new Blob([applyChr(cleanRom, chr)], { type: "application/octet-stream" }), `${fileSafe(session.name)}.nes`);
+        new Blob([applyTileset(cleanRom, session)], { type: "application/octet-stream" }), `${fileSafe(session.name)}.nes`);
 
     if (!cleanRom) {
         return (
@@ -521,7 +525,8 @@ const TileEditor = () => {
                         onChange={({ target: { value } }) => setSession(current => ({ ...current, name: value, dirty: true }))}
                     />
                     <span className="map-hint">
-                        {session.dirty ? "Unsaved changes" : session.id ? "Saved" : "Not saved"} · {modifiedTiles} modified tile{modifiedTiles === 1 ? "" : "s"}
+                        {session.dirty ? "Unsaved changes" : session.id ? "Saved" : "Not saved"} · {modifiedTiles} modified tile{modifiedTiles === 1 ? "" : "s"} ·{" "}
+                        {Object.keys(session.paletteChanges || {}).length} palette overrides
                     </span>
                 </div>
                 <div className="tile-actions">

@@ -8,7 +8,8 @@ import { cleanRomAtom } from "../atoms/rom.atom";
 import { tileEditorSessionAtom } from "../atoms/tileset.atom";
 import { NES_COLORS } from "../lib/zelda2/Z2Graphics";
 import {
-    buildPaletteCatalog, countModifiedTiles, extractChr, nesColorCss, normalizeNesColor, quantizeToPalette, TILE_BYTES
+    applyPaletteChanges, buildPaletteCatalog, countModifiedTiles, extractChr, isLinkedLinkPaletteColor, nesColorCss, normalizeNesColor,
+    quantizeToPalette, spritePaletteOffset, TILE_BYTES, USABLE_NES_COLORS
 } from "../lib/zelda2/Z2Tiles";
 import {
     copyBanks, createEdit, describeConflict, divergentBanks, editedBankCount, finishEdit, frameSize, importSheet,
@@ -63,9 +64,9 @@ const SpriteEditor = () => {
     const vanillaChr = useMemo(() => {
         try { return cleanRom ? extractChr(cleanRom) : null; } catch { return null; }
     }, [cleanRom]);
-    const spritePalettes = useMemo(() => {
-        try { return cleanRom ? buildPaletteCatalog(cleanRom).filter(entry => entry.kind === "sprite") : []; } catch { return []; }
-    }, [cleanRom]);
+    const spritePalettes = useMemo(() => vanillaChr
+        ? buildPaletteCatalog(applyPaletteChanges(cleanRom, session?.paletteChanges)).filter(entry => entry.kind === "sprite") : [],
+    [cleanRom, vanillaChr, session?.paletteChanges]);
 
     const [spriteId, setSpriteId] = useState(SPRITES[0].id);
     const sprite = SPRITES.find(entry => entry.id === spriteId);
@@ -76,6 +77,7 @@ const SpriteEditor = () => {
     const [primary, setPrimary] = useState(1);
     const [secondary, setSecondary] = useState(0);
     const [showGrid, setShowGrid] = useState(true);
+    const [showColors, setShowColors] = useState(false);
     const [hover, setHover] = useState(null);
     const [conflicts, setConflicts] = useState([]);
     const [revision, setRevision] = useState(0);
@@ -292,7 +294,8 @@ const SpriteEditor = () => {
 
     const saveCurrent = asNew => {
         try {
-            const entry = saveTileset({ id: asNew ? null : session.id, name: session.name, chr, modifiedTiles });
+            const entry = saveTileset({ id: asNew ? null : session.id, name: session.name, chr,
+                paletteChanges: session.paletteChanges, modifiedTiles });
             setSession(current => ({ ...current, id: entry.id, name: entry.name, dirty: false }));
             toast.success(`Saved "${entry.name}".`);
         } catch (error) {
@@ -301,6 +304,25 @@ const SpriteEditor = () => {
                 ? "Browser storage is full. Export this tileset from the Tile Editor, or delete unused tilesets and try again."
                 : `Unable to save tileset: ${error.message}`);
         }
+    };
+
+    const setPaletteColor = color => {
+        const offset = spritePaletteOffset(paletteId, subPalette, primary);
+        setSession(current => {
+            const paletteChanges = { ...current.paletteChanges };
+            delete paletteChanges[offset];
+            if (color !== applyPaletteChanges(cleanRom, paletteChanges)[offset]) paletteChanges[offset] = color;
+            return { ...current, paletteChanges, dirty: true };
+        });
+    };
+
+    const resetPaletteColor = () => {
+        const offset = spritePaletteOffset(paletteId, subPalette, primary);
+        setSession(current => {
+            const paletteChanges = { ...current.paletteChanges };
+            delete paletteChanges[offset];
+            return { ...current, paletteChanges, dirty: true };
+        });
     };
 
     if (!cleanRom || !vanillaChr || !session) {
@@ -344,7 +366,8 @@ const SpriteEditor = () => {
                         onChange={({ target: { value } }) => setSession(current => ({ ...current, name: value, dirty: true }))}
                     />
                     <span className="map-hint">
-                        {session.dirty ? "Unsaved changes" : session.id ? "Saved" : "Not saved"} · {modifiedTiles} modified tile{modifiedTiles === 1 ? "" : "s"}
+                        {session.dirty ? "Unsaved changes" : session.id ? "Saved" : "Not saved"} · {modifiedTiles} modified tile{modifiedTiles === 1 ? "" : "s"} ·{" "}
+                        {Object.keys(session.paletteChanges || {}).length} palette overrides
                     </span>
                 </div>
                 <div className="tile-actions">
@@ -457,7 +480,7 @@ const SpriteEditor = () => {
                 </section>
 
                 <section className="tile-panel" aria-label="Palette">
-                    <label htmlFor="sprite-palette">Preview palette</label>
+                    <label htmlFor="sprite-palette">Sprite palette</label>
                     <select id="sprite-palette" value={paletteId} onChange={({ target: { value } }) => { setPaletteId(value); setSubPalette(0); }}>
                         {spritePalettes.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
                     </select>
@@ -490,9 +513,35 @@ const SpriteEditor = () => {
                         ))}
                     </div>
                     <p className="map-hint">
-                        Each sprite uses one 4-color sprite palette: color 0 is transparent and colors 1–3 come from the palette.
-                        The palette only changes the preview; tiles store color numbers. Link uses sprite sub-palette 0 in side view.
+                        Color 0 is transparent. Link uses sub-palette 0 in side view. Changing a color affects every sprite using
+                        this palette, and shared palette data can affect other areas. Editing West Hyrule sprites 0, sub-palette 0
+                        links Link's colors across side-view areas, dark caves, the overworld, lives and falling screens. Colors edited
+                        separately override the link. Dark caves no longer tint Link blue when linked.
                     </p>
+                    <div className="tile-actions">
+                        <button onClick={() => setShowColors(!showColors)} aria-expanded={showColors}>
+                            {showColors ? "Hide NES colors" : "Change selected palette color"}
+                        </button>
+                        {primary !== 0 && session.paletteChanges?.[spritePaletteOffset(paletteId, subPalette, primary)] !== undefined &&
+                            <button onClick={resetPaletteColor}>
+                                {isLinkedLinkPaletteColor(spritePaletteOffset(paletteId, subPalette, primary)) ? "Use linked color" : "Restore selected color"}
+                            </button>}
+                    </div>
+                    {showColors && <>
+                        <p className="map-hint">
+                            {primary === 0 ? "Color 0 is transparent; select color 1, 2 or 3." :
+                                `Choose an NES color for ${palette?.label}, sub-palette ${subPalette}, color ${primary}.`}
+                            {" "}Palette changes are saved with the tileset. Undo and redo apply to pixel edits only.
+                        </p>
+                        <div className="nes-colors" role="group" aria-label="NES palette colors">
+                            {USABLE_NES_COLORS.map(color => (
+                                <button key={color} type="button" className={`tile-swatch ${colors[primary] === color ? "primary" : ""}`}
+                                    style={{ background: nesColorCss(color) }} title={`$${hex(color, 2)}`}
+                                    aria-label={`NES color $${hex(color, 2)}`} disabled={primary === 0}
+                                    onClick={() => setPaletteColor(color)} />
+                            ))}
+                        </div>
+                    </>}
                 </section>
             </div>
         </div>

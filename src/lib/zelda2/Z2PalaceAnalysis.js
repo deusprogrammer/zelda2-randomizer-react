@@ -34,6 +34,8 @@ export const yieldThen = callback => {
 };
 
 const createRun = romData => {
+    const started = now();
+    console.info("[Palace analysis] Started; checking localStorage cache.");
     const { graphics, backMaps, rawBytes, sideViewMaps } = romData;
     const roomsFor = palace => {
         try {
@@ -120,7 +122,11 @@ const createRun = romData => {
         } while ((active || queue.length) && now() < sliceEnd);
         if (!active && !queue.length) {
             run.finished = true;
-            writeTraversalCache(rawBytes, "palaces", serializePalaceResults(results)).then(() => resolve(results));
+            writeTraversalCache(rawBytes, "palaces", serializePalaceResults(results)).then(() => {
+                const failures = [...results.values()].filter(result => result.error).length;
+                console.info(`[Palace analysis] Finished in ${Math.round(now() - started)} ms (recomputed; ${failures} failed palaces).`);
+                resolve(results);
+            });
         } else {
             yieldThen(tick);
         }
@@ -135,10 +141,12 @@ const createRun = romData => {
             try {
                 const restored = restorePalaceResults(cached);
                 if (PALACES.every(palace => restored.has(palace.id))) {
+                    console.info("[Palace analysis] Using localStorage cache.");
                     restored.forEach((result, id) => results.set(id, result));
                     roomsDone = run.roomsTotal;
                     run.finished = true;
                     run.cached = true;
+                    console.info(`[Palace analysis] Finished in ${Math.round(now() - started)} ms (localStorage cache).`);
                     resolve(results);
                     listeners.forEach(listener => listener(run));
                     return;
@@ -147,6 +155,7 @@ const createRun = romData => {
                 console.warn("Invalid cached palace traversal; extracting again:", error);
             }
         }
+        console.info("[Palace analysis] No usable localStorage cache; analyzing rooms.");
         yieldThen(tick);
     });
     return run;
@@ -159,6 +168,7 @@ const createRun = romData => {
 export const getPalaceAnalysis = rom => {
     const rawBytes = rom instanceof Uint8Array ? rom : rom.rawBytes;
     if (!runs.has(rawBytes)) runs.set(rawBytes, createRun(rom instanceof Uint8Array ? parse(rom) : rom));
+    else console.info(`[Palace analysis] Reusing in-memory ${runs.get(rawBytes).finished ? "results" : "run in progress"}.`);
     return runs.get(rawBytes);
 };
 

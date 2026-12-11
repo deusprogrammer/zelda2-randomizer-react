@@ -1,9 +1,10 @@
 import {BrowserRouter as Router, Routes, Route, Link, NavLink} from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import {ToastContainer, toast} from 'react-toastify';
 import { cleanRomAtom, romAtom } from './atoms/rom.atom';
 import { restoreVanillaRom } from './lib/zelda2/Z2RomStorage';
+import { getPalaceAnalysis } from './lib/zelda2/Z2PalaceAnalysis';
 import { RANDOMIZER_VERSION } from './constants/RandoConstants';
 
 import Home from './routes/Home';
@@ -23,14 +24,36 @@ const App = () => {
     const [romData, setRomData] = useAtom(romAtom);
     const [, setCleanRom] = useAtom(cleanRomAtom);
     const [restoring, setRestoring] = useState(true);
+    const [analysisProgress, setAnalysisProgress] = useState(null);
+    const restorePromise = useRef(null);
 
     useEffect(() => {
         if (!restoring) return;
         let cancelled = false;
+        let unsubscribe = () => {};
         const restore = async () => {
             try {
-                const saved = romData ? null : await restoreVanillaRom();
+                if (!romData && !restorePromise.current) {
+                    // Yield before decoding and parsing so the loading screen can be painted first.
+                    restorePromise.current = new Promise(resolve => setTimeout(resolve, 0)).then(restoreVanillaRom);
+                }
+                const saved = romData ? null : await restorePromise.current;
                 if (saved && !cancelled) {
+                    try {
+                        const run = getPalaceAnalysis(saved);
+                        const update = () => {
+                            if (!cancelled) setAnalysisProgress({ done: run.roomsDone(), total: run.roomsTotal });
+                        };
+                        unsubscribe = run.subscribe(update);
+                        update();
+                        await run.promise;
+                    } catch (error) {
+                        if (!cancelled) {
+                            console.error("Unable to prepare palace analysis:", error);
+                            toast.error(`Unable to prepare palace analysis: ${error.message}`);
+                        }
+                    }
+                    if (cancelled) return;
                     setCleanRom(saved.rawBytes);
                     setRomData(saved);
                 }
@@ -43,13 +66,24 @@ const App = () => {
             if (!cancelled) setRestoring(false);
         };
         restore();
-        return () => { cancelled = true; };
+        return () => { cancelled = true; unsubscribe(); };
     }, [restoring, romData, setCleanRom, setRomData]);
 
     return (
         <div className="app-shell">
             <ToastContainer theme="dark" position="bottom-right" />
             <Router>
+                {restoring ? (
+                    <main className="restore-screen">
+                        <section className="restore-panel" role="status" aria-live="polite">
+                            <span className="brand-mark" aria-hidden="true">Z</span>
+                            <h1>Preparing Zelda II Randomizer</h1>
+                            {analysisProgress ? (
+                                <p>Analyzing palace rooms... {analysisProgress.done}/{analysisProgress.total}</p>
+                            ) : <p>Checking for a saved ROM and preparing your workspace...</p>}
+                        </section>
+                    </main>
+                ) : <>
                 <header className="app-header">
                     <Link className="brand" to={`${process.env.PUBLIC_URL}/`}>
                         <span className="brand-mark" aria-hidden="true">Z</span>
@@ -62,7 +96,7 @@ const App = () => {
                     </nav>
                 </header>
                 <main>
-                {restoring ? <p role="status">Restoring saved ROM...</p> : <Routes>
+                <Routes>
                     <Route path={`${process.env.PUBLIC_URL}/`} element={<Home />} />
                     <Route path={`${process.env.PUBLIC_URL}/maps/:mapSet/:mapNumber`} element={<Map />} />
                     <Route path={`${process.env.PUBLIC_URL}/maps/:locationKey`} element={<Map />} />
@@ -75,9 +109,10 @@ const App = () => {
                     <Route path={`${process.env.PUBLIC_URL}/hex`} element={<HexViewer />} />
                     <Route path={`${process.env.PUBLIC_URL}/tiles`} element={<TileEditor />} />
                     <Route path={`${process.env.PUBLIC_URL}/sprites`} element={<SpriteEditor />} />
-                </Routes>}
+                </Routes>
                 </main>
                 <footer className="app-footer">Version {RANDOMIZER_VERSION} | ROM files and extracted graphics stay in your browser.</footer>
+                </>}
             </Router>
         </div>
     );

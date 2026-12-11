@@ -4,7 +4,7 @@ import { parse } from "../Z2Parser";
 import { clearTraversalCache, readTraversalCache, restorePalaceResults,
     traversalCacheKey, writeTraversalCache } from "./Z2TraversalCache";
 import { forgetPalaceAnalysis, getPalaceAnalysis, derivePalaceLogic } from "./Z2PalaceAnalysis";
-import { forgetLocationAnalysis, getLocationAnalysis } from "./Z2LocationAnalysis";
+import { forgetLocationAnalysis, getLocationAnalysis, locationCatalog } from "./Z2LocationAnalysis";
 import metadata from "./templates/z2-location.meta";
 
 let originalCrypto;
@@ -48,6 +48,60 @@ test("outdated and malformed caches are not used; storage failures are reported"
         write.mockRestore();
         expect(() => restorePalaceResults([["P1", {}]])).toThrow(/Invalid cached palace/);
     } finally { warning.mockRestore(); }
+});
+
+test("analysis logs distinguish persisted cache hits, misses, and in-memory reuse", async () => {
+    const info = jest.spyOn(console, "info").mockImplementation(() => {});
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+        const bytes = new Uint8Array([5]);
+        const palace = { graph: { edges: [] }, baseGraph: { edges: [] }, itemModel: { slots: [] },
+            reduction: {}, rooms: [], analyses: [] };
+        await writeTraversalCache(bytes, "palaces", ["P1", "P2", "P3", "P4", "P5", "P6", "GP"].map(id => [id, palace]));
+        await writeTraversalCache(bytes, "locations", [["JUMP_CAVE_N", { unsupported: "Cached report" }]]);
+        const rom = { rawBytes: bytes };
+        const run = getPalaceAnalysis(rom);
+        await run.promise;
+        expect(run.cached).toBe(true);
+        expect(info).toHaveBeenCalledWith("[Palace analysis] Using localStorage cache.");
+        expect(info).toHaveBeenCalledWith(expect.stringMatching(/^\[Palace analysis\] Finished in .*localStorage cache/));
+        getPalaceAnalysis(rom);
+        expect(info).toHaveBeenCalledWith("[Palace analysis] Reusing in-memory results.");
+
+        const locations = getLocationAnalysis(rom);
+        expect(await locations.analyze("JUMP_CAVE_N")).toMatchObject({ unsupported: "Cached report" });
+        expect(info).toHaveBeenCalledWith(expect.stringMatching(/^\[Location analysis\] Finished JUMP_CAVE_N .*localStorage cache/));
+        await locations.analyze("JUMP_CAVE_N");
+        expect(info).toHaveBeenCalledWith("[Location analysis] Reusing in-memory result for JUMP_CAVE_N.");
+
+        const missing = { rawBytes: new Uint8Array([6]), isExtendedRom: true };
+        await getPalaceAnalysis(missing).promise;
+        expect(info).toHaveBeenCalledWith("[Palace analysis] No usable localStorage cache; analyzing rooms.");
+        expect(info).toHaveBeenCalledWith(expect.stringMatching(/^\[Palace analysis\] Finished in .*recomputed; 7 failed palaces/));
+        await getLocationAnalysis(missing).analyze("JUMP_CAVE_N");
+        expect(info).toHaveBeenCalledWith(expect.stringMatching(/^\[Location analysis\] Unsupported JUMP_CAVE_N .*uncached/));
+    } finally {
+        info.mockRestore();
+        error.mockRestore();
+    }
+});
+
+test("the all-location log summarizes cached, reused, and newly analyzed reports", async () => {
+    const info = jest.spyOn(console, "info").mockImplementation(() => {});
+    try {
+        const rom = { rawBytes: new Uint8Array([7]) };
+        const ids = locationCatalog(rom).map(entry => entry.id);
+        await writeTraversalCache(rom.rawBytes, "locations", ids.slice(0, -1).map(id => [id, { unsupported: "Cached" }]));
+        const run = getLocationAnalysis(rom);
+        await run.analyze(ids[0]);
+        await run.analyzeAll();
+        expect(info).toHaveBeenCalledWith(`[Location analysis] Started all ${ids.length} location reports.`);
+        expect(info).toHaveBeenCalledWith(expect.stringMatching(new RegExp(
+            `Finished all reports in \\d+ ms \\(${ids.length - 2} localStorage, 1 in memory, 1 uncached, 0 failed, ${ids.length} unsupported\\)`
+        )));
+        await run.analyze(ids[1]);
+        expect(info).toHaveBeenCalledWith(`[Location analysis] Reusing in-memory result for ${ids[1]}.`);
+    } finally { info.mockRestore(); }
 });
 
 (process.env.Z2_TEST_ROM ? test : test.skip)("palace and location cache hits preserve requirements and palace shuffling after a fresh load", async () => {

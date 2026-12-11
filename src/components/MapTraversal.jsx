@@ -100,6 +100,9 @@ export default function MapTraversal({ level, mapSet, mapNumber }) {
         setState({ status: "running" });
         // Analysis can take up to a second on large breakable rooms, so let the map paint first.
         const timer = setTimeout(() => {
+            const roomStarted = performance.now();
+            let finished = false;
+            console.info(`[Room analysis] Started ${mapSet}:${mapNumber} (no persistent traversal cache).`);
             try {
                 const render = target => renderLevel(target, backMaps, graphics);
                 const fallArrivals = levels?.[mapNumber] === level ? findSideViewFallArrivals(levels, mapNumber, render) : [];
@@ -108,10 +111,13 @@ export default function MapTraversal({ level, mapSet, mapNumber }) {
                 const analysis = analyzeSideViewRoom(level, render(level), graphics, palaceRoom ? {
                     fallArrivals, markers: getPalaceMarkers(level), presence: readScreenPresence(rawBytes, mapSet, mapNumber)
                 } : { fallArrivals });
+                finished = true;
                 if (!cancelled) setState({ status: "done", analysis, elapsed: performance.now() - started });
             } catch (error) {
                 console.error("Unable to analyze room traversal:", error);
                 if (!cancelled) setState({ status: "error", error: error.message });
+            } finally {
+                console.info(`[Room analysis] ${finished ? "Finished" : "Failed"} ${mapSet}:${mapNumber} in ${Math.round(performance.now() - roomStarted)} ms.`);
             }
         }, 0);
         return () => {

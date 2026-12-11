@@ -1,5 +1,5 @@
 import { validateRom } from "./Z2Graphics";
-import { CHR_OFFSET, CHR_SIZE } from "./Z2Tiles";
+import { CHR_OFFSET, CHR_SIZE, extractSpritePaletteChanges, validatePaletteChanges } from "./Z2Tiles";
 
 export const TILESET_FORMAT = "z2r-tileset";
 export const TILESET_INDEX_KEY = "z2r.tilesets";
@@ -35,14 +35,22 @@ const assertChr = chr => {
     if (!(chr instanceof Uint8Array) || chr.length !== CHR_SIZE) throw new Error("Tileset CHR data must be exactly 128 KB.");
 };
 
-const toDocument = ({ id, name, createdAt, updatedAt, chr }) =>
-    ({ format: TILESET_FORMAT, version: 1, id, name, createdAt, updatedAt, chr: bytesToBase64(chr) });
+const toDocument = ({ id, name, createdAt, updatedAt, chr, paletteChanges = {} }) => {
+    validatePaletteChanges(paletteChanges);
+    const hasPalettes = Object.keys(paletteChanges).length > 0;
+    return {
+        format: TILESET_FORMAT, version: hasPalettes ? 2 : 1, id, name, createdAt, updatedAt, chr: bytesToBase64(chr),
+        ...(hasPalettes ? { paletteChanges } : {})
+    };
+};
 
 const fromDocument = document => {
     if (!document || document.format !== TILESET_FORMAT || typeof document.chr !== "string") {
         throw new Error("This is not a Zelda II Randomizer tileset file.");
     }
-    if (document.version !== 1) throw new Error(`Unsupported tileset version: ${document.version}`);
+    if (document.version !== 1 && document.version !== 2) throw new Error(`Unsupported tileset version: ${document.version}`);
+    if (document.version === 2) validatePaletteChanges(document.paletteChanges);
+    if (document.version === 1 && document.paletteChanges !== undefined) throw new Error("Invalid tileset palette version.");
     const chr = base64ToBytes(document.chr);
     assertChr(chr);
     return { ...document, name: String(document.name || "Imported tileset"), chr };
@@ -51,13 +59,13 @@ const fromDocument = document => {
 /**
  * Saves a tileset. Throws if localStorage is full so callers can report it.
  */
-export const saveTileset = ({ id, name, chr, modifiedTiles = 0 }) => {
+export const saveTileset = ({ id, name, chr, paletteChanges = {}, modifiedTiles = 0 }) => {
     assertChr(chr);
     const trimmed = String(name || "").trim() || "Untitled tileset";
     const index = readIndex();
     const existing = id && index.find(entry => entry.id === id);
     const now = new Date().toISOString();
-    const tileset = { id: existing ? id : newId(), name: trimmed, createdAt: existing?.createdAt || now, updatedAt: now, chr };
+    const tileset = { id: existing ? id : newId(), name: trimmed, createdAt: existing?.createdAt || now, updatedAt: now, chr, paletteChanges };
     localStorage.setItem(TILESET_KEY_PREFIX + tileset.id, JSON.stringify(toDocument(tileset)));
     const entry = { id: tileset.id, name: trimmed, createdAt: tileset.createdAt, updatedAt: now, modifiedTiles };
     try {
@@ -84,9 +92,9 @@ export const deleteTileset = id => {
 export const isQuotaError = error =>
     error?.name === "QuotaExceededError" || error?.name === "NS_ERROR_DOM_QUOTA_REACHED" || error?.code === 22;
 
-export const exportTilesetJson = ({ id, name, createdAt, updatedAt, chr }) => {
+export const exportTilesetJson = ({ id, name, createdAt, updatedAt, chr, paletteChanges = {} }) => {
     const now = new Date().toISOString();
-    return JSON.stringify(toDocument({ id: id || newId(), name, createdAt: createdAt || now, updatedAt: updatedAt || now, chr }));
+    return JSON.stringify(toDocument({ id: id || newId(), name, createdAt: createdAt || now, updatedAt: updatedAt || now, chr, paletteChanges }));
 };
 
 const decodeText = bytes => {
@@ -105,7 +113,8 @@ export const parseTilesetFile = (fileName, bytes) => {
     if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
     if (bytes[0] === 0x4e && bytes[1] === 0x45 && bytes[2] === 0x53 && bytes[3] === 0x1a) {
         validateRom(bytes);
-        return { name: baseName(fileName), chr: bytes.slice(CHR_OFFSET, CHR_OFFSET + CHR_SIZE) };
+        return { name: baseName(fileName), chr: bytes.slice(CHR_OFFSET, CHR_OFFSET + CHR_SIZE),
+            paletteChanges: extractSpritePaletteChanges(bytes) };
     }
     if (bytes.length === CHR_SIZE) return { name: baseName(fileName), chr: new Uint8Array(bytes) };
     let document;
@@ -114,6 +123,6 @@ export const parseTilesetFile = (fileName, bytes) => {
     } catch {
         throw new Error("Unsupported tileset file. Use a tileset .json, a 128 KB .chr, or a Zelda II .nes ROM.");
     }
-    const { name, chr } = fromDocument(document);
-    return { name, chr };
+    const { name, chr, paletteChanges } = fromDocument(document);
+    return { name, chr, ...(paletteChanges ? { paletteChanges } : {}) };
 };
