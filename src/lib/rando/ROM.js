@@ -8,6 +8,8 @@ import locationMetadata from '../zelda2/templates/z2-location.meta';
 import { isEnemyRecordInBank } from "../zelda2/Z2Enemies";
 import { writePalaceLayout } from "../zelda2/Z2PalaceItems";
 import { writePalaceRooms } from "../zelda2/Z2PalaceRooms";
+import { writeTitleScreenVersion } from "../zelda2/Z2TitleScreen";
+import { RANDOMIZER_VERSION } from "../../constants/RandoConstants";
 
 const LAST_BIT_MASK = 1 >>> 0;
 const ITEM_MAP = {"CANDLE": 0x0, "HANDY_GLOVE": 0x1, "RAFT": 0x2, "BOOTS": 0x3, "RECORDER": 0x4, "CROSS": 0x5, "HAMMER": 0x6, "MAGIC_KEY": 0x7, "KEY": 0x8, "": 0x9, "50PB": 0xA, "100PB": 0xB, "200PB": 0xC, "500PB": 0xD, "MAGIC_CONTAINER": 0xE, "HEART_CONTAINER": 0xF, "BLUE_JAR": 0x10, "RED_JAR": 0x11, "1UP": 0x12, "CHILD": 0x13, "TROPHY": 0x14, "MEDICINE": 0x15};
@@ -569,6 +571,7 @@ export class ROM {
         // Sign the ROM.
         let signature = stringToZ2Bytes("TKOS\0");
         this.writeBytesToROM(CREDITS_OFFSET, signature);
+        writeTitleScreenVersion(this.rom, RANDOMIZER_VERSION);
         
         // Do some fun text replacements
         this.replaceText("I AM\nERROR.", "I FARTED.");

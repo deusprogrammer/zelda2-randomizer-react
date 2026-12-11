@@ -210,3 +210,55 @@ img.popup { position: fixed; left: 0; animation: popup 3s ease-in 2 alternate; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.app-nav { display: flex; gap: 6px; }
+.app-nav a { padding: 8px 14px; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: .5px; }
+.app-nav a:hover { color: var(--text); background: var(--surface-raised); }
+.app-nav a.active { color: var(--gold); border: 1px solid var(--border); }
+.tile-panel { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tile-panel label { display: block; margin-bottom: 6px; }
+.tile-panel h4 { margin: 18px 0 10px; color: var(--gold); }
+.tileset-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 24px; margin-bottom: 20px; }
+.tileset-name { display: grid; gap: 4px; }
+.tileset-name input { width: 260px; }
+.tile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.tileset-bar .tile-actions { margin: 0; }
+.tile-workspace { display: grid; grid-template-columns: 422px minmax(0, 1fr) 290px; gap: 20px; align-items: start; }
+.tile-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: 14px; }
+.tile-controls .toggle-control { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+.tile-tools { display: inline-flex; }
+.tile-tools button { border-radius: 0; }
+.tile-tools button:first-child { border-radius: 6px 0 0 6px; }
+.tile-tools button:last-child { border-radius: 0 6px 6px 0; }
+.tile-panel button.active { background: #426448; border-color: var(--gold); color: var(--gold); }
+.tile-canvas { display: block; image-rendering: pixelated; touch-action: none; background-color: #000; }
+.tile-canvas.checkered { background: repeating-conic-gradient(#6b6b6b 0 25%, #9a9a9a 0 50%) 0 0 / 12px 12px; }
+.tile-sheet { position: relative; border: 1px solid var(--border); cursor: crosshair; }
+.tile-sheet canvas { width: 100%; aspect-ratio: 1; }
+.tile-selection { position: absolute; pointer-events: none; outline: 2px solid var(--gold); box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.tile-edit-area { display: grid; place-items: center; min-height: 520px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: #0b1410; overflow: auto; }
+.tile-edit-canvas { max-width: 100%; height: auto; cursor: crosshair; }
+.tile-edit-canvas.tool-picker { cursor: copy; }
+.tile-info { min-height: 20px; margin: 10px 0 0; font-family: ui-monospace, monospace; font-size: 12px; }
+.sub-palettes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0; }
+.sub-palettes button { display: flex; justify-content: center; gap: 2px; padding: 6px; }
+.mini-swatch { width: 18px; height: 18px; border-radius: 2px; border: 1px solid #0006; }
+.mini-swatch.transparent, .tile-swatch.transparent { background: repeating-conic-gradient(#6b6b6b 0 25%, #9a9a9a 0 50%) 0 0 / 8px 8px; }
+.paint-colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; font-size: 12px; }
+.paint-color { display: grid; justify-items: center; gap: 3px; }
+.tile-swatch { width: 44px; height: 44px; padding: 0; border: 2px solid #0008; border-radius: 6px; }
+.tile-swatch.primary { border-color: var(--gold); box-shadow: 0 0 0 2px #000; }
+.tile-swatch.secondary { outline: 2px dashed var(--green); outline-offset: 2px; }
+.nes-colors { display: grid; grid-template-columns: repeat(14, 1fr); gap: 2px; }
+.nes-colors .tile-swatch { width: 100%; height: 18px; border-width: 1px; border-radius: 2px; }
+.nes-colors .tile-swatch.primary { border-color: #fff; box-shadow: none; }
+.tileset-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tileset-picker select { min-width: 240px; }
+@media (max-width: 1200px) {
+  .tile-workspace { grid-template-columns: 422px minmax(0, 1fr); }
+  .tile-workspace > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .tile-workspace { grid-template-columns: minmax(0, 1fr); }
+  .app-header { flex-wrap: wrap; }
+}
+.data-div .tileset-picker { justify-content: flex-start; margin: 0 0 18px; }

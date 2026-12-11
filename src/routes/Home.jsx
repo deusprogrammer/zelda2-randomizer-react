@@ -34,6 +34,9 @@ import { derivePalaceLogic, getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnal
 import { forgetVanillaRom, storeVanillaRom } from "../lib/zelda2/Z2RomStorage";
 import { validateVanillaRom } from "../lib/zelda2/Z2RomValidation";
 import { isExtended } from "../lib/zelda2/Z2Utils";
+import { applyChr } from "../lib/zelda2/Z2Tiles";
+import { listTilesets, loadTileset, SELECTED_TILESET_KEY } from "../lib/zelda2/Z2TilesetStorage";
+import TilesetPicker, { IMPORTED_TILESET, VANILLA_TILESET } from "../components/TilesetPicker";
 
 // Subscribes on its own so analysis progress does not re-render the whole (map-heavy) home page.
 const PalaceAnalysisStatus = ({ rom }) => {
@@ -90,6 +93,11 @@ const Home = () => {
   const [seedAndFlagsDraft, setSeedAndFlagsDraft] = useState(null);
   const [seedAndFlagsError, setSeedAndFlagsError] = useState(null);
   const [mode, setMode] = useState("USER");
+  const [tilesetChoice, setTilesetChoice] = useState(() => {
+    const saved = localStorage.getItem(SELECTED_TILESET_KEY);
+    return saved && listTilesets().some(entry => entry.id === saved) ? saved : VANILLA_TILESET;
+  });
+  const [importedTileset, setImportedTileset] = useState(null);
   const [romData, setRomData] = useAtom(romAtom);
   const { pathname } = useLocation();
 
@@ -148,6 +156,19 @@ const Home = () => {
       toast.error("Shuffled continent connections require generated maps for all four continents and a non-legacy world style.");
       return;
     }
+    let sourceRom = cleanRom;
+    try {
+      if (tilesetChoice === IMPORTED_TILESET) {
+        sourceRom = applyChr(cleanRom, importedTileset.chr);
+      } else if (tilesetChoice !== VANILLA_TILESET) {
+        const tileset = loadTileset(tilesetChoice);
+        if (!tileset) throw new Error("The selected tileset is no longer saved in this browser.");
+        sourceRom = applyChr(cleanRom, tileset.chr);
+      }
+    } catch (error) {
+      toast.error(`Unable to use the selected tileset: ${error.message}`);
+      return;
+    }
     setGenerating(true);
     const adventure = options.purpose !== "ENEMY_TEST";
     const shufflePalaceItems = adventure && (options.palaceItems === "SHUFFLED" || options.palaceRooms === "SHUFFLED");
@@ -164,7 +185,7 @@ const Home = () => {
       setTimeout(() => {
         try {
           if (options.purpose === "ENEMY_TEST") {
-            const { rom, entrances } = generateEnemyTestRom(cleanRom, newSeed);
+            const { rom, entrances } = generateEnemyTestRom(sourceRom, newSeed);
             parseRom(rom);
             setTestEntrances(entrances);
             setGeneratedFileName(`Z2RA-enemy-test-${newSeed}.nes`);
@@ -174,7 +195,8 @@ const Home = () => {
             resolve();
             return;
           }
-          const rom = new ROM(new Uint8Array(cleanRom));
+          // Custom tiles go in before ROM copies sprites out of CHR, so those copies use the new art too.
+          const rom = new ROM(new Uint8Array(sourceRom));
           const originalLevels = enemyLevelsFromRom(rom.romData);
 
           // Generated overworlds and shuffled spells occasionally leave the item logic without a way forward, so
@@ -322,6 +344,12 @@ const Home = () => {
       optionsCopy.continentConnections = "VANILLA";
     }
     setOptions(normalizeRandomizerOptions(optionsCopy));
+  };
+
+  const chooseTileset = (value) => {
+    setTilesetChoice(value);
+    if (value === IMPORTED_TILESET || value === VANILLA_TILESET) localStorage.removeItem(SELECTED_TILESET_KEY);
+    else localStorage.setItem(SELECTED_TILESET_KEY, value);
   };
 
   const toggleSetOption = (field, values, value) => {
@@ -676,6 +704,14 @@ const Home = () => {
         </>}
         <h3>Randomize</h3>
         <div className="data-div">
+          <label htmlFor="tileset-option">Graphics</label>
+          <TilesetPicker
+            value={tilesetChoice}
+            onChange={chooseTileset}
+            imported={importedTileset}
+            onImport={setImportedTileset}
+            disabled={generating}
+          />
           <label htmlFor="seed-input">Adventure seed</label>
           <input
             id="seed-input"
