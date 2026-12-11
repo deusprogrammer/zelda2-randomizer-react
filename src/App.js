@@ -17,6 +17,7 @@ import CDLViewer from './routes/CDLViewer';
 import HexViewer from './routes/HexViewer';
 import TerrainGeneratorTest from './routes/TerrainGeneratorTest';
 import TileEditor from './routes/TileEditor';
+import SpriteEditor from './routes/SpriteEditor';
 
 const App = () => {
     const [romData, setRomData] = useAtom(romAtom);
@@ -57,6 +58,7 @@ const App = () => {
                     <nav className="app-nav" aria-label="Main">
                         <NavLink end to={`${process.env.PUBLIC_URL}/`}>Randomizer</NavLink>
                         <NavLink to={`${process.env.PUBLIC_URL}/tiles`}>Tile Editor</NavLink>
+                        <NavLink to={`${process.env.PUBLIC_URL}/sprites`}>Sprite Editor</NavLink>
                     </nav>
                 </header>
                 <main>
@@ -72,6 +74,7 @@ const App = () => {
                     <Route path={`${process.env.PUBLIC_URL}/cdl`} element={<CDLViewer />} />
                     <Route path={`${process.env.PUBLIC_URL}/hex`} element={<HexViewer />} />
                     <Route path={`${process.env.PUBLIC_URL}/tiles`} element={<TileEditor />} />
+                    <Route path={`${process.env.PUBLIC_URL}/sprites`} element={<SpriteEditor />} />
                 </Routes>}
                 </main>
                 <footer className="app-footer">Version {RANDOMIZER_VERSION} | ROM files and extracted graphics stay in your browser.</footer>
