@@ -1,5 +1,6 @@
 import { ENEMY_MAPPINGS, ENEMY_RANDO_EXCLUSIONS } from "./Z2Data";
 import { ENEMY_POINTER_BANK_OFFSETS1, ENEMY_POINTER_BANK_OFFSETS2, toFileAddr } from "./Z2MemoryMappings";
+import { difficultyWindow, ENEMY_DIFFICULTY } from "./Z2EnemyDifficulty";
 
 export const ENEMY_BANKS = [1, 1, 2, 2, 3, 4, 4, 5];
 // Bank 7 $D5FB: index zero skips a row; bit 7 of the packed byte is a spawn flag.
@@ -98,10 +99,19 @@ const fittingY = (y, original, replacement, grids, x) => {
  * @param {Function} terrain optional (mapSet, mapNumber) => grid from enemyTerrainFromRom; when given,
  *   replacements are placed so they do not start inside floors, walls or ceilings.
  */
-export const randomizeEnemyLevels = (levels, random, { terrain } = {}) => {
+export const randomizeEnemyLevels = (levels, random, { terrain, progress } = {}) => {
     const replacements = new Map();
     const skipped = new Set();
+    const expanded = new Set();
     const roomsByRecord = new Map();
+    const progressByRecord = new Map();
+    if (progress) {
+        Object.values(levels).forEach(level => level.enemies.forEach(enemy => {
+            const offset = enemy._metadata?.y?.offset;
+            const value = progress.get(`${enemy.mapSet}:${enemy.mapNumber}`);
+            if (value !== undefined) progressByRecord.set(offset, Math.min(progressByRecord.get(offset) ?? 1, value));
+        }));
+    }
     if (terrain) {
         Object.values(levels).forEach(level => level.enemies.forEach(enemy => {
             const offset = enemy._metadata?.y?.offset;
@@ -128,23 +138,40 @@ export const randomizeEnemyLevels = (levels, random, { terrain } = {}) => {
             const offset = enemy._metadata.y.offset;
             if (!replacements.has(offset)) {
                 const grids = [...(roomsByRecord.get(offset) || [])];
-                const candidates = Object.keys(ENEMY_MAPPINGS[mapSet]).map(Number)
+                let candidates = Object.keys(ENEMY_MAPPINGS[mapSet]).map(Number)
                     .filter(candidate => !ENEMY_RANDO_EXCLUSIONS[mapSet].includes(candidate))
                     .map(candidate => ({
                         enemyNumber: candidate,
                         y: fittingY(y, original, ENEMY_MAPPINGS[mapSet][candidate], grids, enemy.x)
                     }))
                     .filter(candidate => candidate.y !== null);
+                if (progress && candidates.length) {
+                    // Unmapped rooms include region-wide overworld encounters.
+                    const fallback = mapSet < 2 ? 0.1 : mapSet < 4 ? 0.5 : 0.9;
+                    const value = progressByRecord.get(offset) ?? Math.min(1, fallback + (enemy.strongEncounter ? 0.2 : 0));
+                    const { min, max } = difficultyWindow(value);
+                    const tiers = ENEMY_DIFFICULTY[mapSet];
+                    candidates = candidates.map(candidate => {
+                        const tier = tiers.findIndex(ids => ids.includes(candidate.enemyNumber)) + 1;
+                        if (!tier) throw new Error(`Missing difficulty for enemy ${mapSet}:${candidate.enemyNumber}`);
+                        return { ...candidate, distance: Math.max(min - tier, tier - max, 0) };
+                    });
+                    const distance = Math.min(...candidates.map(candidate => candidate.distance));
+                    if (distance) expanded.add(key);
+                    candidates = candidates.filter(candidate => candidate.distance === distance);
+                }
                 if (!candidates.length && !grids.length) throw new Error(`No compatible enemies for ${key} at ${offset}`);
                 // With terrain, a spot nothing fits (an enemy inside a wall, for example) keeps its enemy.
-                replacements.set(offset, candidates.length ?
-                    candidates[Math.floor(random() * candidates.length)] : { enemyNumber: id, y });
+                if (progress && !candidates.length) expanded.add(key);
+                const chosen = candidates.length ? candidates[Math.floor(random() * candidates.length)] : { enemyNumber: id, y };
+                replacements.set(offset, { enemyNumber: chosen.enemyNumber, y: chosen.y });
             }
             const replacement = replacements.get(offset);
             return { ...enemy, ...replacement, ...ENEMY_MAPPINGS[mapSet][replacement.enemyNumber] };
         });
     });
     if (skipped.size) console.warn(`Enemy randomization preserved invalid/unknown records in: ${[...skipped].join(", ")}`);
+    if (expanded.size) console.warn(`Enemy difficulty windows expanded or original enemies preserved for terrain in: ${[...expanded].join(", ")}`);
     return levels;
 };
 

@@ -16,9 +16,10 @@ describe("Flags", () => {
     });
 
     test("default flags are just the format version", () => {
-        expect(encodeFlags(DEFAULT_FLAGS)).toBe("2");
+        expect(encodeFlags(DEFAULT_FLAGS)).toBe("3");
+        expect(decodeFlags("3")).toEqual(DEFAULT_FLAGS);
         expect(decodeFlags("2")).toEqual(DEFAULT_FLAGS);
-        expect(formatSeedAndFlags(1234, DEFAULT_FLAGS)).toBe("1234#2");
+        expect(formatSeedAndFlags(1234, DEFAULT_FLAGS)).toBe("1234#3");
     });
 
     test("every combination of values round trips", () => {
@@ -29,7 +30,7 @@ describe("Flags", () => {
                 ? field.set.filter(() => random() < 0.5)
                 : pick(field.values)]));
             const encoded = encodeFlags(flags);
-            expect(encoded).toMatch(/^2[0-9A-F]*$/);
+            expect(encoded).toMatch(/^3[0-9A-F]*$/);
             expect(decodeFlags(encoded)).toEqual(flags);
             expect(decodeFlags(encoded.toLowerCase())).toEqual(flags);
         }
@@ -40,7 +41,7 @@ describe("Flags", () => {
         const encoded = encodeFlags(everything);
         expect(encoded.length).toBeLessThanOrEqual(13);
         expect(decodeFlags(encoded).startItems).toEqual(START_ITEMS);
-        expect(encodeFlags({ ...DEFAULT_FLAGS, spells: "SHUFFLED" })).not.toBe("2");
+        expect(encodeFlags({ ...DEFAULT_FLAGS, spells: "SHUFFLED" })).not.toBe("3");
     });
 
     test("parses a seed with and without flags", () => {
@@ -52,7 +53,7 @@ describe("Flags", () => {
     test.each([
         ["abc#1", "whole number"],
         ["4294967296#1", "between 0 and"],
-        ["1#3", "Unsupported flags version"],
+        ["1#4", "Unsupported flags version"],
         ["1#1G", "hex"],
         ["1#1#1", "one #"],
         ["1#10000000000001", "too long"],
@@ -69,5 +70,12 @@ describe("Flags", () => {
                 continentConnections: "VANILLA",
             },
         });
+    });
+
+    test("version 2 flags preserve their settings with smoothing off", () => {
+        const flags = { ...DEFAULT_FLAGS, monsters: "RANDOMIZED", continentConnections: "SHUFFLED", startItems: ["HAMMER"] };
+        const oldFlags = "2" + encodeFlags(flags).slice(1);
+        expect(decodeFlags(oldFlags)).toEqual(flags);
+        expect(decodeFlags(encodeFlags({ ...flags, difficultySmoothing: "ON" })).difficultySmoothing).toBe("ON");
     });
 });

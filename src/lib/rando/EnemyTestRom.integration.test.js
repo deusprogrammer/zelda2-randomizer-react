@@ -5,6 +5,11 @@ import { generateEnemyTestRom, createTestHubs } from "./EnemyTestRom";
 import { enemyLevelsFromRom, randomizeEnemyLevels } from "../zelda2/Z2Enemies";
 import { connectionEndpoints, CONNECTOR_TYPES, LOCATION_TABLES, TEST_CONNECTIONS } from "../zelda2/Z2ContinentConnections";
 import { randomSeed } from "./util";
+import { Z2Randomizer } from "./Z2Randomizer";
+import { enemyRoomProgress } from "../zelda2/Z2EnemyProgress";
+import { enemyTerrainFromRom } from "../zelda2/Z2EnemyTerrain";
+import metadata from "../zelda2/templates/z2-location.meta";
+import template from "../zelda2/templates/z2-vanilla.template";
 
 const testRom = process.env.Z2_TEST_ROM ? test : test.skip;
 const readRom = () => new Uint8Array(fs.readFileSync(process.env.Z2_TEST_ROM));
@@ -12,6 +17,28 @@ const offsets = data => {
     const records = data.enemyData.flatMap(maps => maps.flatMap(list => [...list.enemies, ...(list.strongEnemies || [])]));
     return new Set(records.flatMap(enemy => [enemy._metadata.y.offset, enemy._metadata.enemyNumber.offset]));
 };
+
+testRom("progression smoothing generates and patches a real adventure deterministically", () => {
+    const bytes = readRom();
+    const writer = new ROM(bytes.slice());
+    const levels = enemyLevelsFromRom(writer.romData);
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+        const generate = () => {
+            const randomizer = new Z2Randomizer(template, metadata, levels, 1234, { difficultySmoothing: true });
+            const graph = randomizer.randomizeLocationsAndItems();
+            const progress = enemyRoomProgress(graph, metadata, writer.romData);
+            expect(new Set(Object.values(graph).map(node => node.difficultyStage)).size).toBeGreaterThan(1);
+            expect(progress.size).toBeGreaterThan(30);
+            return randomizer.randomizeEnemiesAndPalaces({ progress, terrain: enemyTerrainFromRom(writer.romData) });
+        };
+        const first = generate();
+        expect(generate()).toEqual(first);
+        writer.patchEnemies(first);
+    } finally {
+        log.mockRestore();
+    }
+});
 
 testRom("enemy-only writes stay inside verified records across seeds, including legacy phantom-list input", () => {
     const original = readRom();

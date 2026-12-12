@@ -67,6 +67,7 @@ export class Z2Randomizer {
     spells = [];
     options = {};
     levels = {};
+    difficultyStage = -1;
 
     constructor(templateData, locationMetadata, levels, seed = 0, options = DEFAULT_OPTIONS) {
         this.templateData = deepCopy(templateData);
@@ -96,6 +97,14 @@ export class Z2Randomizer {
             console.log(`   ${nodeName}: isCave=${node.isCave}, continent=${node.continent}, type=${node.type}`);
         });
     }
+
+    recordDifficultyStage = accessibleNodes => {
+        if (!this.options.difficultySmoothing) return;
+        const newlyAccessible = accessibleNodes.filter(node => this.graphData[node].difficultyStage === undefined);
+        if (!newlyAccessible.length) return;
+        this.difficultyStage++;
+        newlyAccessible.forEach(node => { this.graphData[node].difficultyStage = this.difficultyStage; });
+    };
 
     /**
      * Check node to see if it is either unmapped or still has room
@@ -1981,6 +1990,9 @@ export class Z2Randomizer {
                     try {
                         this.placeRemedies(item, [bestNode]);
                         placedEarly.push({item, location: bestNode});
+                        if (this.options.difficultySmoothing) {
+                            this.recordDifficultyStage(this.getAccessibleNodes(this.northCastleNode)[0]);
+                        }
                         earlyNodes = earlyNodes.filter(n => n !== bestNode);
                         console.log(`✓ Placed QoL item ${item} early at ${bestNode}`);
                     } catch (error) {
@@ -1998,6 +2010,7 @@ export class Z2Randomizer {
      */
     placeItemsAndNodes = () => {
         let [accessibleNodes] = this.getAccessibleNodes(this.northCastleNode);
+        this.recordDifficultyStage(accessibleNodes);
         
         // Phase 1: Attempt early placement of quality of life items
         let earlyPlacements = this.attemptEarlyQoLPlacement(accessibleNodes);
@@ -2005,6 +2018,7 @@ export class Z2Randomizer {
             console.log(`Early QoL placement successful: ${earlyPlacements.map(p => `${p.item} at ${p.location}`).join(', ')}`);
             // Refresh accessible nodes after early placements
             [accessibleNodes] = this.getAccessibleNodes(this.northCastleNode);
+            this.recordDifficultyStage(accessibleNodes);
         }
         
         // Phase 2: Continue with critical path item placement using existing algorithm
@@ -2046,6 +2060,7 @@ export class Z2Randomizer {
 
                 // Find accessible nodes, completable palaces, and needed remedies to progress
                 [accessibleNodes] = this.getAccessibleNodes(this.northCastleNode);
+                this.recordDifficultyStage(accessibleNodes);
                 const currentAccessibleNodes = accessibleNodes;
                 inaccessibleNodes = Object.keys(this.graphData).filter(
                     (node) => !currentAccessibleNodes.includes(node)

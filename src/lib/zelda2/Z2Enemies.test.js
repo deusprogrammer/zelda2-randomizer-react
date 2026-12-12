@@ -7,6 +7,8 @@ import { ENEMY_MAPPINGS, ENEMY_RANDO_EXCLUSIONS } from "./Z2Data";
 import { extractMapEnemyData } from "./Z2Utils";
 import { ROM } from "../rando/ROM";
 import { randomSeed } from "../rando/util";
+import { difficultyWindow, ENEMY_DIFFICULTY } from "./Z2EnemyDifficulty";
+import { enemyRoomProgress } from "./Z2EnemyProgress";
 
 const makeRom = () => {
     const rom = new Uint8Array(0x40010);
@@ -30,6 +32,67 @@ const makeEnemy = (enemyNumber = 0x14, y = 5, mapSet = 0, mapNumber = 0, relativ
         y: {offset: enemyDataStart(mapSet) + relativeOffset},
         enemyNumber: {offset: enemyDataStart(mapSet) + relativeOffset + 1}
     }
+});
+
+test("rankings cover every eligible enemy exactly once in each active map set", () => {
+    [0, 1, 2, 3, 5, 6, 7].forEach(set => {
+        const ranked = ENEMY_DIFFICULTY[set].flat().sort((a, b) => a - b);
+        const eligible = Object.keys(ENEMY_MAPPINGS[set]).map(Number)
+            .filter(id => !ENEMY_RANDO_EXCLUSIONS[set].includes(id)).sort((a, b) => a - b);
+        expect(ranked).toEqual(eligible);
+    });
+});
+
+test("difficulty windows follow the documented thresholds", () => {
+    expect([0, 0.199, 0.2, 0.4, 0.6, 0.8, 1].map(difficultyWindow)).toEqual([
+        { min: 1, max: 1 }, { min: 1, max: 1 }, { min: 1, max: 2 },
+        { min: 1, max: 3 }, { min: 2, max: 4 }, { min: 3, max: 5 }, { min: 3, max: 5 }
+    ]);
+    expect(() => difficultyWindow(-1)).toThrow(/Invalid/);
+});
+
+test("smoothing uses the earliest mapped stage for shared records", () => {
+    const enemy = makeEnemy();
+    const levels = { "0:0": { enemies: [enemy] }, "0:1": { enemies: [{ ...enemy, mapNumber: 1 }] } };
+    randomizeEnemyLevels(levels, () => 0.99, { progress: new Map([["0:0", 1], ["0:1", 0]]) });
+    const first = levels["0:0"].enemies[0], second = levels["0:1"].enemies[0];
+    expect(ENEMY_DIFFICULTY[0][0]).toContain(first.enemyNumber);
+    expect(second.enemyNumber).toBe(first.enemyNumber);
+});
+
+test("late locations draw from tiers three through five", () => {
+    const levels = { "0:0": { enemies: [makeEnemy()] } };
+    randomizeEnemyLevels(levels, () => 0, { progress: new Map([["0:0", 1]]) });
+    expect(ENEMY_DIFFICULTY[0].slice(2).flat()).toContain(levels["0:0"].enemies[0].enemyNumber);
+});
+
+test("smoothing expands to the nearest compatible tier when the window cannot fit", () => {
+    const levels = { "2:0": { enemies: [makeEnemy(0x1a, 7, 2)] } };
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+        randomizeEnemyLevels(levels, () => 0, { progress: new Map([["2:0", 0]]) });
+        expect(ENEMY_DIFFICULTY[2][3]).toContain(levels["2:0"].enemies[0].enemyNumber);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("windows expanded"));
+    } finally {
+        warn.mockRestore();
+    }
+});
+
+test("maps linked rooms and shuffled palace rooms to the earliest reachable stage", () => {
+    const graph = {
+        a: { mappedLocation: "CAVE", difficultyStage: 0 },
+        b: { mappedLocation: "P1", difficultyStage: 2 },
+        c: { mappedLocation: "P2", difficultyStage: 1 }
+    };
+    const metadata = { CAVE: { worldNumber: 0 }, P1: {}, P2: {} };
+    const sideViewMaps = Array.from({ length: 8 }, () => []);
+    sideViewMaps[0][4] = { exits: { rightExit: { mapNumber: 5, xCoord: 0 } } };
+    sideViewMaps[0][5] = { exits: {} };
+    const rom = { sideViewMaps, overworld: [{ locations: { CAVE: { mapSet: 0, mapNumber: 4 } } }] };
+    const palaces = new Map([["P1", { rooms: [9, 10] }], ["P2", { rooms: [10, 11] }]]);
+    expect([...enemyRoomProgress(graph, metadata, rom, palaces)]).toEqual([
+        ["0:4", 0], ["0:5", 0], ["5:9", 1], ["5:10", 0.5], ["5:11", 0.5]
+    ]);
 });
 
 test("validates RAM pointers, pair framing and the full copied enemy block", () => {

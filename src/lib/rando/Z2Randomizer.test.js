@@ -47,6 +47,15 @@ describe("Z2Randomizer item placement", () => {
     const itemSlots = Object.entries(meta).filter(([name, location]) =>
         name !== "BAGUS_CABIN" && (location.items || []).length > 0);
 
+    test("records the first reachable stage without changing it on revisits", () => {
+        const instance = quietly(() => new Z2Randomizer(template, meta, [], 1, { difficultySmoothing: true }));
+        const [a, b, c] = Object.keys(instance.graphData);
+        instance.recordDifficultyStage([a, b]);
+        instance.recordDifficultyStage([b]);
+        instance.recordDifficultyStage([b, c]);
+        expect([a, b, c].map(node => instance.graphData[node].difficultyStage)).toEqual([0, 0, 1]);
+    });
+
     test("fills every item slot without dropping items", () => {
         const { error } = console;
         const errors = [];

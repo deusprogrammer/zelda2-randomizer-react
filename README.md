@@ -117,6 +117,18 @@ verified records. The vanilla unused pointer at map set `2`, room `21` is
 reported and ignored instead of interpreting room/overworld bytes as enemies.
 Shared enemy records are randomized once, so every room referencing them agrees.
 
+With **Monsters: Randomized**, optional **Difficulty smoothing** assigns each
+location the stage at which its graph node first becomes reachable. Per-map-set
+enemy tiers use the rankings in [Zelda II Enemy Difficulty Rankings.md](Zelda%20II%20Enemy%20Difficulty%20Rankings.md).
+The maximum tier rises from 1 to 5 across the stages, with a window of up to
+three tiers. Shared rooms and records use their earliest applicable stage;
+shuffled palace rooms follow their new palace. Region-wide encounter records
+without a mapped location use a simpler west/east and weak/strong baseline.
+If nothing in the window fits the existing placement rules, the nearest
+compatible tier is used; a warning identifies expanded windows. The option
+does not apply to enemy-test ROMs or vanilla monsters, and defaults off. Shared
+seed flags use version 3; versions 1 and 2 remain readable.
+
 Overworld encounter rooms (West Hyrule, Death Mountain, East Hyrule and Maze
 Island) have two lists: the room's pointer leads to the weak-encounter list, and
 the strong-encounter list follows it directly (`pointer + size`). Both lists are

@@ -158,6 +158,19 @@ test("rejects invalid seeds before generating a ROM", () => {
     expect(generateEnemyTestRom).not.toHaveBeenCalled();
 });
 
+test("difficulty smoothing is available only for randomized adventure monsters", () => {
+    renderHome();
+    const smoothing = screen.getByLabelText("Difficulty smoothing");
+    expect(smoothing).toHaveValue("OFF");
+    expect(smoothing).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Monsters"), { target: { value: "RANDOMIZED" } });
+    expect(smoothing).not.toBeDisabled();
+    fireEvent.change(smoothing, { target: { value: "ON" } });
+    expect(smoothing).toHaveValue("ON");
+    fireEvent.change(screen.getByLabelText("ROM mode"), { target: { value: "ENEMY_TEST" } });
+    expect(screen.queryByLabelText("Difficulty smoothing")).not.toBeInTheDocument();
+});
+
 test("shuffled connections enable generated maps and incompatible options restore vanilla connections", () => {
     renderHome();
     const connections = screen.getByLabelText("Continent connections");

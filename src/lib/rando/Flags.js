@@ -1,7 +1,7 @@
 // Flag strings pack every option into a bit stream written as hex, after a one-character format version.
 // Fields are stored relative to their default, so an all-default flag set is just the version and trailing
 // zero digits are dropped. Lists are part of the format: changing or reordering one needs a new FLAGS_VERSION.
-export const FLAGS_VERSION = 2;
+export const FLAGS_VERSION = 3;
 
 export const START_ITEMS = ["CANDLE", "HANDY_GLOVE", "RAFT", "BOOTS", "RECORDER", "CROSS", "HAMMER", "MAGIC_KEY"];
 export const START_SPELLS = ["SHIELD", "JUMP", "LIFE", "FAIRY", "FIRE", "REFLECT", "SPELL", "THUNDER"];
@@ -29,6 +29,7 @@ export const FLAG_FIELDS = [
     { key: "startSpells", set: START_SPELLS },
     { key: "startAbilities", set: START_ABILITIES },
     { key: "continentConnections", values: ["VANILLA", "SHUFFLED"], since: 2 },
+    { key: "difficultySmoothing", values: ["OFF", "ON"], since: 3 },
 ];
 
 const defaultOf = (field) => field.set ? [] : field.default ?? field.values[0];
@@ -45,7 +46,7 @@ export const normalizeRandomizerOptions = flags => ({
 
 const bitsFor = (count) => Math.max(1, Math.ceil(Math.log2(count)));
 
-/** @returns {string} versioned hex flags; "2" represents all defaults */
+/** @returns {string} versioned hex flags; "3" represents all defaults */
 export const encodeFlags = (flags) => {
     const bits = [];
     const push = (value, width) => {
@@ -75,7 +76,7 @@ export const decodeFlags = (text) => {
     const hex = text.trim().toUpperCase();
     if (!/^[0-9A-F]+$/.test(hex)) throw new Error("Flags must be hex characters (0-9, A-F).");
     const version = parseInt(hex[0], 16);
-    if (![1, FLAGS_VERSION].includes(version)) throw new Error(`Unsupported flags version ${hex[0]}.`);
+    if (![1, 2, FLAGS_VERSION].includes(version)) throw new Error(`Unsupported flags version ${hex[0]}.`);
     const bits = [...hex.slice(1)].flatMap((digit) => {
         const value = parseInt(digit, 16);
         return [(value >> 3) & 1, (value >> 2) & 1, (value >> 1) & 1, value & 1];

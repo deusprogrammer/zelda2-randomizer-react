@@ -29,6 +29,7 @@ import { ROM } from "../lib/rando/ROM";
 import z2VanillaMap from "../lib/zelda2/templates/z2-vanilla.map";
 import { enemyLevelsFromRom } from "../lib/zelda2/Z2Enemies";
 import { enemyTerrainFromRom } from "../lib/zelda2/Z2EnemyTerrain";
+import { enemyRoomProgress } from "../lib/zelda2/Z2EnemyProgress";
 import { generateEnemyTestRom, TEST_REGIONS } from "../lib/rando/EnemyTestRom";
 import { derivePalaceLogic, getPalaceAnalysis } from "../lib/zelda2/Z2PalaceAnalysis";
 import { forgetVanillaRom, storeVanillaRom } from "../lib/zelda2/Z2RomStorage";
@@ -236,6 +237,7 @@ const Home = () => {
               }
               randomizer = new Z2Randomizer(template, attemptMeta, originalLevels, newSeed, {
                 startingInventory: startingInventoryFromFlags(options),
+                difficultySmoothing: options.monsters === "RANDOMIZED" && options.difficultySmoothing === "ON",
               });
               graph = randomizer.randomizeLocationsAndItems();
               if (continentConnections) {
@@ -260,7 +262,12 @@ const Home = () => {
           // Randomize enemies
           let levelData = originalLevels;
           if (options.monsters === "RANDOMIZED") {
-            levelData = randomizer.randomizeEnemiesAndPalaces({ terrain: enemyTerrainFromRom(rom.romData) });
+            levelData = randomizer.randomizeEnemiesAndPalaces({
+              terrain: enemyTerrainFromRom(rom.romData),
+              ...(options.difficultySmoothing === "ON" && {
+                progress: enemyRoomProgress(graph, attemptMeta, rom.romData, palaceItems?.results),
+              }),
+            });
           }
 
           // Patch ROM
@@ -615,6 +622,20 @@ const Home = () => {
                     <option value="RANDOMIZED">Randomized</option>
                   </select>
                 </div>
+                {options.purpose !== "ENEMY_TEST" && (
+                  <div>
+                    <label htmlFor="difficulty-smoothing-option">Difficulty smoothing</label>
+                    <select
+                      id="difficulty-smoothing-option"
+                      disabled={generating || options.monsters !== "RANDOMIZED"}
+                      value={options.difficultySmoothing}
+                      onChange={({ target: { value } }) => setOption("difficultySmoothing", value)}
+                    >
+                      <option value="OFF">Off</option>
+                      <option value="ON">On</option>
+                    </select>
+                  </div>
+                )}
               </div>
             </fieldset>
             {options.purpose !== "ENEMY_TEST" && (
